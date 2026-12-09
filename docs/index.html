@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-    <title>Signal Predator AI v49.40 Three-Tab Dashboard</title>
+    <title>Signal Predator AI v50.1 Three-Tab Dashboard</title>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -293,7 +293,7 @@ body.advanced-on .scan-support{display:block}
 <div class="container">
   <div class="title">Signal Predator AI</div>
     <div class="subtitle">Daily-close signals • Monthly calls and puts</div>
-    <div class="metric muted" id="predatorBuildMarker">Build: v49.40 • Unified pattern engine / theoretical premiums • 60-day theoretical premium, historical volatility, zero rates/dividends; not broker quotes. Scores are not probabilities.</div>
+    <div class="metric muted" id="predatorBuildMarker">Build: v50.1 • Unified Position Intelligence • 60-day theoretical premium, historical volatility, zero rates/dividends; not broker quotes. Scores are not probabilities.</div>
 
   <div class="card">
     <div class="section-title">Predator Console</div>
@@ -483,7 +483,7 @@ body.advanced-on .scan-support{display:block}
 
   <div class="card expiration-policy">
     <div class="section-title">v46.1 Strategy Split</div>
-    <div class="metric"><span class="green"><b>Buying calls/puts:</b></span> Monthly only, 30-90 DTE. Preferred 45-75 DTE.</div>
+    <div class="metric"><span class="green"><b>Buying calls/puts:</b></span> More than 14 DTE. Preferred 45-75 DTE.</div>
     <div class="metric"><span class="green"><b>Selling puts/calls:</b></span> Weekly or biweekly only.</div>
     <div class="metric"><b>User-facing decision:</b> BUY, WAIT, or PASS - with a plain-English reason and exact next step.</div>
     <div class="metric muted">The advanced scoring remains available below the final answer for transparency.</div>
@@ -649,7 +649,7 @@ function normalizeTicker(ticker){
 }
 
 // v47.9 - Separate candidate universes and read-only calibration research.
-      const PREDATOR_BUILD_ID = "v49.40";
+      const PREDATOR_BUILD_ID = "v50.1";
 const PREDATOR_BUY_UNIVERSE = Object.freeze(["SPY","QQQ","IWM","NVDA","AMD","AAPL","AMZN","META","MSFT","TSLA","INTC","BAC","XLF","SOFI","HOOD","MARA","HIMS","RIVN","U","CCL","AAL","PFE","F","ARKK","SMH"]);
 const PREDATOR_SELL_UNIVERSE = Object.freeze(["F","SOFI","PFE","CCL","AAL","BAC","INTC","RIVN","U","MARA"]);
 const PREDATOR_UNIVERSE_BATCH_SIZE = 15;
@@ -2771,7 +2771,7 @@ function getExpirationRecommendationConfidence(a){
     recommendedConfidence:best.confidence,
     vehicleType:"MONTHLY SWING OPTION",
     confidenceGrade,
-    rule:"Long call/put purchases use monthly expirations only, normally 30-90 DTE with 45-75 DTE preferred.",
+    rule:"Long call/put purchases use expirations longer than 14 DTE with 45-75 DTE preferred.",
     warning:"WEEKLY BUYING DISABLED"
   };
 }
@@ -3227,7 +3227,7 @@ function getWheelMode(price, direction, bias, momentumEngine, volatility, edge, 
   };
 }
 
-function predatorMath40(c){
+function predatorBaseline41(c){
  const fail={direction:"WAIT",model:"NONE",score:0,blocker:"INSUFFICIENT HISTORY",sigma:0};
  if(!Array.isArray(c)||c.length<60||c.slice(0,60).some(x=>!Number.isFinite(x)||x<=0))return fail;
  const mean=a=>a.reduce((x,y)=>x+y,0)/a.length;
@@ -3247,20 +3247,91 @@ function predatorMath40(c){
  if(model==="NONE")continue;
  const invalidation=sign===1?Math.min(...c.slice(1,6)):Math.max(...c.slice(1,6));
  const risk=sign*(p-invalidation)/p, confirmed=sign*(p-trigger)>0;
- const blocker=!confirmed?"PRICE CONFIRMATION":day>3||extension>2.5?"EXTENSION RISK":risk<=0||risk>Math.min(.15,4*sigma)?"STRUCTURE RISK":"NONE";
- const score=Math.round(Math.min(95,65+Math.min(15,Math.max(0,week)*8)+Math.min(15,Math.max(0,day)*5)));
- candidates.push({direction:sign===1?"BUY CALL":"BUY PUT",model,score,blocker,sigma,trigger,invalidation,confirmed});
+ // Prior closes only: use a volatility-scaled risk floor, never widen a stop to manufacture approval.
+ const triggerGap=sign*(trigger-invalidation)/trigger;
+ const riskFloor=Math.max(.005,.75*sigma);
+ const priorBarrier=sign===1?Math.max(...c.slice(1,51)):Math.min(...c.slice(1,51));
+ const projectedRoom=sign*(priorBarrier-p)/p;
+ // If no historical barrier remains, use a conservative volatility scenario, not a forecast.
+ const reward=Math.min(2*sigma,projectedRoom>0?projectedRoom:2*sigma);
+ const rr=risk>0?reward/risk:0;
+ const trendStrength=sign*Math.log(m20/m50)/(sigma*Math.sqrt(20));
+ const score=Math.round(Math.max(0,Math.min(100,55+Math.min(15,Math.max(0,week)*10)+Math.min(10,Math.max(0,day)*7)+Math.min(10,Math.max(0,trendStrength)*15)+Math.min(10,rr*4))));
+ const gates=[{name:"Price confirmation",pass:confirmed,detail:trigger.toFixed(2)},{name:"Directional strength",pass:week>=.5&&slope,detail:week.toFixed(2)+" weekly volatility units"},{name:"Extension risk",pass:day<=3&&extension<=2.5,detail:extension.toFixed(2)},{name:"Structural risk",pass:risk>=riskFloor&&triggerGap>=riskFloor&&risk<=Math.min(.15,4*sigma),detail:(risk*100).toFixed(2)+"% risk; "+(triggerGap*100).toFixed(2)+"% trigger gap; minimum "+(riskFloor*100).toFixed(2)+"%"},{name:"Underlying reward/risk",pass:rr>=1.5,detail:rr.toFixed(2)+":1 scenario, not option P&L"},{name:"Setup quality",pass:score>=80,detail:score+"/100 (not probability)"}];
+ const blocker=gates.find(g=>!g.pass)?.name.toUpperCase()||"NONE";
+ candidates.push({direction:sign===1?"BUY CALL":"BUY PUT",model,score,blocker,sigma,trigger,invalidation,confirmed,gates,rr,risk,riskFloor,reward});
  }
  return candidates.sort((a,b)=>(a.blocker!=="NONE")-(b.blocker!=="NONE")||b.score-a.score)[0]||{...fail,sigma,blocker:"NO QUALIFIED PATTERN"};
 }
 
+function predatorTrend50(c){
+ const fail={direction:"WAIT",model:"NONE",score:0,blocker:"INSUFFICIENT HISTORY",sigma:0,engine:"50.0"};
+ if(!Array.isArray(c)||c.length<60||c.slice(0,60).some(x=>!Number.isFinite(x)||x<=0))return fail;
+ const mean=x=>x.reduce((a,b)=>a+b,0)/x.length;
+ const ema=(n,k=0)=>{const a=c.slice(k).reverse();return a.reduce((v,x,i)=>i? v+2/(n+1)*(x-v):x,0)};
+ const vol=(k,n)=>{const r=Array.from({length:n},(_,i)=>Math.log(c[k+i]/c[k+i+1]));const m=mean(r);return Math.sqrt(mean(r.map(x=>(x-m)**2)))};
+ const sigma=Math.max(.003,vol(1,20)),p=c[0],prev=c[1],e20=ema(20,1),e50=ema(50,1),slope=e20-ema(20,6);
+ const rsi=k=>{let g=0,l=0;for(let i=k;i<k+14;i++){const d=c[i]-c[i+1];g+=Math.max(0,d);l+=Math.max(0,-d)}return g+l?100*g/(g+l):50};
+ const candidates=[];
+ for(const sign of [1,-1]){
+ const trend=sign*(e20-e50)>0&&sign*slope>0;
+ const compressed=vol(1,5)<=.8*Math.max(.003,vol(6,20));
+ const barrier=sign===1?Math.max(...c.slice(1,11)):Math.min(...c.slice(1,11));
+ const pullTrigger=sign===1?Math.max(prev,c[2]):Math.min(prev,c[2]);
+ const pull=trend&&sign*(prev-c[4])<0&&Math.abs(Math.log(prev/e20))<=2*sigma&&sign*(rsi(0)-rsi(1))>0;
+ const breakout=compressed&&sign*(p-barrier)>0&&sign*(e20-e50)>=-p*sigma;
+ if(!pull&&!breakout)continue;
+ const model=breakout?"COMPRESSION BREAKOUT":"TREND PULLBACK",trigger=breakout?barrier:pullTrigger;
+ const invalidation=sign===1?Math.min(...c.slice(1,breakout?11:6)):Math.max(...c.slice(1,breakout?11:6));
+ const risk=sign*(p-invalidation)/p,gap=sign*(trigger-invalidation)/trigger,confirmed=sign*(p-trigger)>0;
+ const floor=Math.max(.005,.5*sigma),reward=2*sigma*Math.sqrt(10),rr=risk>0?reward/risk:0;
+ const gates=[{name:"Price confirmation",pass:confirmed,detail:trigger.toFixed(2)},{name:"Extension risk",pass:Math.abs(Math.log(p/prev))<=3*sigma&&Math.abs(Math.log(p/e20))<=5*sigma,detail:"Daily-close extension"},{name:"Structural risk",pass:risk>=floor&&gap>=floor&&risk<=Math.min(.15,4*sigma),detail:(risk*100).toFixed(2)+"% risk"},{name:"Underlying reward/risk",pass:rr>=1.5,detail:rr.toFixed(2)+":1 volatility scenario, not forecast"}];
+ const blocker=gates.find(g=>!g.pass)?.name.toUpperCase()||"NONE";
+ const score=Math.round(100*gates.filter(g=>g.pass).length/gates.length);
+ candidates.push({engine:"50.0",direction:sign===1?"BUY CALL":"BUY PUT",model,score,blocker,sigma,trigger,invalidation,confirmed,gates,rr,risk,reward});
+ }
+ return candidates.sort((a,b)=>(a.blocker!=="NONE")-(b.blocker!=="NONE")||b.score-a.score)[0]||{...fail,sigma,blocker:"NO QUALIFIED PATTERN"};
+}
+
+function predatorPositionTrend51(c){
+ if(!Array.isArray(c)||c.length<60||c.slice(0,60).some(x=>!Number.isFinite(x)||x<=0))return null;
+ const ema=(n,k=0)=>c.slice(k,60).reverse().reduce((v,x,i)=>i?v+2/(n+1)*(x-v):x,0);
+ const rsi=k=>{let g=0,l=0;for(let i=k;i<k+14;i++){const d=c[i]-c[i+1];g+=Math.max(0,d);l+=Math.max(0,-d)}return g+l?100*g/(g+l):50};
+ return {close:c[0],ema20:ema(20),ema50:ema(50),slope:ema(20)-ema(20,5),rsi:rsi(0),previousRsi:rsi(1)};
+}
+function predatorPositionRule51(t, type, dte, baseline, pnl, contracts){
+ const out=(action,reason)=>({action,reason});
+ if(!t||!['CALL','PUT'].includes(type)||!Number.isFinite(dte))return out('WATCH / VERIFY','Missing validated history or expiration.');
+ const sign=type==='CALL'?1:-1;
+ const stop=Number(baseline?.stop),target=Number(baseline?.target);
+ const validStop=Number.isFinite(stop)&&stop>0;
+ const hit=validStop&&sign*(t.close-stop)<=0;
+ const reversed=sign*(t.ema20-t.ema50)<0&&sign*t.slope<0&&sign*(t.close-t.ema20)<0;
+ const weak=sign*(t.close-t.ema20)<0&&sign*(t.rsi-50)<0&&sign*(t.rsi-t.previousRsi)<0;
+ if(dte<=3)return out('EXIT','Expiration within three calendar days; review broker cutoff and exercise risk.');
+ if(hit)return out('EXIT','Completed close breached the recorded structural invalidation.');
+ if(reversed)return out('EXIT','EMA regime, slope and closing price confirm an opposing trend.');
+ if(Number.isFinite(pnl)&&pnl<=-35)return out('EXIT','Manual bid indicates a loss of at least 35% of entry premium.');
+ if(Number.isFinite(pnl)&&pnl>0&&((target>0&&sign*(t.close-target)>=0)||pnl>=50))return out('TAKE PROFIT','Recorded underlying target reached with positive bid-based P/L, or premium gain reached 50%.');
+ if(dte<=14||weak){if(Number.isFinite(pnl)&&contracts>1)return out('REDUCE','Trend weakening or expiration within 14 days; review partial close.');return out('WATCH / VERIFY','Trend weakening or expiration within 14 days; verify quote and review full-position risk.');}
+ if(!validStop)return out('WATCH / VERIFY','Original structural invalidation is not recorded; do not invent an entry thesis.');
+ return out('HOLD','Recorded invalidation intact and no confirmed trend reversal. Fresh entry approval is not required.');
+}
+function predatorPositionAuthority51(ticker,a,position,context={}){
+ const snap=getPositionThesisSnapshot(ticker,position); const baseline=snap?.trend51||null;
+ const q=predatorVerifiedQuote(position),entry=Number(position.entryPremium),pnl=q&&entry>0?(q.bid-entry)/entry*100:null;
+ const t=a?.positionTrend51; const fresh=predatorCandleStatus(ticker).current;
+ const r=predatorPositionRule51(fresh&&context.mode!=='CACHE'?t:null,position.type,getDTE(position.expiration),baseline,pnl,Number(position.contracts)||1);
+ return {title:r.action,command:r.action,status:r.action,reason:r.reason,instruction:r.reason,nextCheckpoint:'Recheck next completed daily close; verify Robinhood quote before any order.',confidence:null,canonicalExitSupported:r.action==='EXIT',authorityConflict:false,originalInvalidation:baseline?.stop||'N/A',baselineReliable:!!baseline,baselineProvenance:baseline?'RECORDED TREND ENTRY':'UNKNOWN',structuralInvalidationHit:!!(baseline&&t&&(position.type==='CALL'?t.close<=baseline.stop:t.close>=baseline.stop)),trend51:t,baseline51:baseline,pnl51:pnl};
+}
+
 function analyze(closes, livePrice){
-  const math40=predatorMath40(closes);
+  const math50=predatorTrend50(closes);
   const price = livePrice ?? closes[0], avg20 = avg(closes.slice(0,20)), avg50 = avg(closes.slice(0,50)), momentum = (closes[0] - closes[5]) / closes[5];
   let bias = "Neutral"; if(price > avg20 && avg20 > avg50) bias = "Bullish"; if(price < avg20 && avg20 < avg50) bias = "Bearish";
-  let direction = math40.direction;
+  let direction = math50.direction;
   let confidence = "Low"; if(Math.abs(momentum) > 0.03) confidence = "Medium"; if(Math.abs(momentum) > 0.05) confidence = "High";
-  const expectedMove = price * Math.max(.003,math40.sigma) * Math.sqrt(20);
+  const expectedMove = price * Math.max(.003,math50.sigma) * Math.sqrt(20);
   let momentumEngine = "Neutral";
   if(momentum > 0.04) momentumEngine = "STRONG BULLISH"; else if(momentum > 0.02) momentumEngine = "BULLISH"; else if(momentum < -0.04) momentumEngine = "STRONG BEARISH"; else if(momentum < -0.02) momentumEngine = "BEARISH";
   let gamma = "BALANCED"; if(momentum > 0.03) gamma = "CALL DOMINANT"; if(momentum < -0.03) gamma = "PUT DOMINANT";
@@ -3271,7 +3342,7 @@ function analyze(closes, livePrice){
   let flow = "NEUTRAL"; if(momentum > 0.05 && price > avg20) flow = "STRONG ACCUMULATION"; else if(momentum > 0.02) flow = "ACCUMULATION"; else if(momentum < -0.05 && price < avg20) flow = "STRONG SELLING"; else if(momentum < -0.02) flow = "SELLING";
   let regime = "RANGE"; if(volatility === "EXPANSION LIKELY" && Math.abs(momentum) > 0.03) regime = "BREAKOUT"; else if(Math.abs(momentum) > 0.02) regime = "TREND";
 
-  const atm = Math.max(1,Math.round(price)), premium = predatorPremium40(price,atm,Math.max(.003,math40.sigma),60,direction), breakeven = direction === "BUY PUT" ? atm - premium : atm + premium, dist = Math.abs(breakeven - price);
+  const atm = Math.max(1,Math.round(price)), premium = predatorPremium40(price,atm,Math.max(.003,math50.sigma),60,direction), breakeven = direction === "BUY PUT" ? atm - premium : atm + premium, dist = Math.abs(breakeven - price);
   let pop = 70 - (dist / expectedMove * 20); pop = Math.max(30, Math.min(90, Math.round(pop)));
   let edge = "Neutral"; if(expectedMove > dist * 1.2) edge = "Favorable"; if(expectedMove < dist) edge = "Risky";
   let theta = "Low"; if(edge === "Risky") theta = "High";
@@ -3290,7 +3361,7 @@ function analyze(closes, livePrice){
   let optimalExit = confidence === "High" ? "+65%" : "+50%", runnerTarget = confidence === "High" ? "+120%" : "+100%", thetaKill = theta === "High" ? "1 Day" : "2-3 Days";
   let liquidity = "Moderate", spreadRisk = "Medium", executionGrade = "B"; if(price > 50){ liquidity = "High"; spreadRisk = "Low"; executionGrade = "A"; } else if(price < 15){ liquidity = "Low"; spreadRisk = "High"; executionGrade = "C"; }
 
-  const result = {math40,price:price.toFixed(2),bias,direction,confidence,score,grade,tradeFilter,contracts,allocation,risk,strike:atm,pop,expiration:expirationPack.suggested,weeklyLabel:expirationPack.weeklyLabel,biweeklyLabel:expirationPack.biweeklyLabel,bestContract:ladder.best,otmPreferred:ladder.otmPreferred,ladder:ladder.all,breakeven:breakeven.toFixed(2),dist:dist.toFixed(2),expectedMove:expectedMove.toFixed(2),edge,theta,momentumEngine,gamma,smartMoney,volatility,flow,regime,optimalExit,runnerTarget,thetaKill,liquidity,spreadRisk,executionGrade,timeTarget};
+  const result = {math50,positionTrend51:predatorPositionTrend51(closes),price:price.toFixed(2),bias,direction,confidence,score,grade,tradeFilter,contracts,allocation,risk,strike:atm,pop,expiration:expirationPack.suggested,weeklyLabel:expirationPack.weeklyLabel,biweeklyLabel:expirationPack.biweeklyLabel,bestContract:ladder.best,otmPreferred:ladder.otmPreferred,ladder:ladder.all,breakeven:breakeven.toFixed(2),dist:dist.toFixed(2),expectedMove:expectedMove.toFixed(2),edge,theta,momentumEngine,gamma,smartMoney,volatility,flow,regime,optimalExit,runnerTarget,thetaKill,liquidity,spreadRisk,executionGrade,timeTarget};
   result.confidenceMeter = getConfidenceMeter(result);
   result.pressureGauge = getPressureGauge(momentum, bias, flow);
   result.predictiveEngine = getPredictiveEngine(direction, momentumEngine, regime, timeTarget, volatility);
@@ -3302,11 +3373,11 @@ function analyze(closes, livePrice){
   result.alignmentScore = getAlignmentScore(direction, bias, momentumEngine, flow, volatility, regime, edge, result.trapWarning, result.nextDay);
   result.noTradeZone = getNoTradeZone(price, closes, direction, result.alignmentScore, result.marketRegimeFilter, result.trapWarning);
   result.qualityDecision = getTradeQualityDecision(tradeFilter, grade, result.alignmentScore, result.marketRegimeFilter, result.noTradeZone, result.nextDay);
-  const patternOK=math40.direction!=="WAIT"&&math40.blocker==="NONE"&&math40.confirmed===true;
-  result.score=math40.score; result.grade=math40.score>=90?"A+":math40.score>=80?"A":math40.score>=70?"B":"C";
+  const patternOK=math50.direction!=="WAIT"&&math50.blocker==="NONE"&&math50.confirmed===true;
+  result.score=math50.score; result.grade=math50.score>=90?"A+":math50.score>=80?"A":math50.score>=70?"B":"C";
   result.tradeFilter=patternOK?"PASS":"FAIL";
-  result.qualityDecision={decision:patternOK?"APPROVED":math40.direction!=="WAIT"?"WAIT":"REJECT",reason:math40.blocker};
-  result.confidence=math40.score>=85?"High":math40.score>=70?"Medium":"Low";
+  result.qualityDecision={decision:patternOK?"APPROVED":math50.direction!=="WAIT"?"WAIT":"REJECT",reason:math50.blocker};
+  result.confidence=math50.score>=85?"High":math50.score>=70?"Medium":"Low";
   result.confidenceMeter={label:result.confidence.toUpperCase(),color:patternOK?"green":"yellow"};
   result.supportResistance = getSupportResistance(closes);
   result.wheelMode = getWheelMode(price, direction, bias, momentumEngine, volatility, edge, result.trapWarning, result.nextDay, result.qualityDecision, result.alignmentScore, result.supportResistance);
@@ -3321,6 +3392,7 @@ function analyze(closes, livePrice){
 function buildSmartAlerts(results){
   const alerts = [];
   results.forEach(r=>{
+    if(['CALL','PUT'].includes(r.type)){const a=r._canonicalPositionAuthority?.title; if(r._scanContext?.mode!=='CACHE')alerts.push({level:a==='EXIT'?'red':a==='HOLD'?'green':'yellow',message:`${r.ticker}: ${r.status==='UNAVAILABLE'?'DATA UNAVAILABLE':a||'WATCH / VERIFY'} — review position card.`});return;}
     const live = parseFloat(String(r.livePrice).replace("$",""));
     const breakeven = parseFloat(r.breakeven);
     const dteNum = typeof r.dte === "number" ? r.dte : parseInt(r.dte,10);
@@ -3974,6 +4046,7 @@ function getPredatorBotDecision(a){
                     duration.duration.includes("Weekly") || duration.duration.includes("Bi") ? "DAY TRADE / SHORT SWING" :
                     "TACTICAL TRADE";
 
+  if(a.math50){const d=getSimplePredatorDecision(a);return {status:d.decision==="BUY"?"BOT APPROVED":d.decision==="WAIT"?"BOT WAIT":"BOT REJECTED",permission:d.decision==="BUY"?"APPROVED":d.decision==="WAIT"?"WAIT":"REJECTED",action:d.decision==="BUY"?d.direction:d.decision,confidence:a.math50.score,grade:a.grade,positionSize:"VERIFY CONTRACT",reason:d.reason,entryRule:d.action,riskRule:"Respect structural invalidation and account allocation.",rankings,duration,holdStyle:"SWING TRADE"};}
   return {status,permission,action,confidence,grade,positionSize,reason,entryRule,riskRule,rankings,duration,holdStyle};
 }
 
@@ -4046,7 +4119,7 @@ function renderConfidenceClarityCard(a){
     </div>
     <div class="divider"></div>
     <div class="metric"><b>Setup Quality:</b> ${c.setupQuality}/100 (${c.setupGrade})</div>
-    <div class="metric"><b>Bot Confidence:</b> ${c.botConfidence}/100</div>
+    <div class="metric"><b>Setup Quality:</b> ${c.botConfidence}/100</div>
     <div class="metric"><b>Bot Status:</b> <span class="${signalClass(c.botStatus)}">${c.botStatus}</span></div>
     <div class="metric muted">${c.note}</div>
   </div>`;
@@ -4419,7 +4492,7 @@ function renderPredatorCoachCard(a){
 function getStrategyExpirationPolicy(a){
   a = ensureEngineDefaults(a);
   const wheel = a.wheelMode || {};
-  const conviction = typeof getPredatorConvictionEngine === "function"
+  const conviction = !a.math50 && typeof getPredatorConvictionEngine === "function"
     ? getPredatorConvictionEngine(a)
     : {tier:"PASS", conviction:0, triggerReady:false};
 
@@ -4430,13 +4503,13 @@ function getStrategyExpirationPolicy(a){
       ? safeNum(wheel.buyPutScore, 0)
       : 0;
 
-  let buyWindow = "45-75 DTE MONTHLY";
+  let buyWindow = "15+ DTE (45-75 preferred)";
   let buyWindowReason = "Default swing-buy window gives the directional thesis time to develop while avoiding weekly time pressure.";
 
-  if(!a.math40 && (a.nextDay?.overnightRisk === "HIGH" || a.nextDay?.chaseRisk === "HIGH" || a.confirmationHold?.holdMinutes >= 60)){
+  if(!a.math50 && (a.nextDay?.overnightRisk === "HIGH" || a.nextDay?.chaseRisk === "HIGH" || a.confirmationHold?.holdMinutes >= 60)){
     buyWindow = "60-90 DTE MONTHLY";
     buyWindowReason = "Elevated timing risk favors more time for the swing thesis to work.";
-  } else if(!a.math40 && a.alignmentScore?.score >= 85 && a.timeTarget?.probability >= 80 && a.nextDay?.chaseRisk !== "HIGH"){
+  } else if(!a.math50 && a.alignmentScore?.score >= 85 && a.timeTarget?.probability >= 80 && a.nextDay?.chaseRisk !== "HIGH"){
     buyWindow = "45-60 DTE MONTHLY";
     buyWindowReason = "Strong alignment supports the shorter end of the monthly swing window.";
   }
@@ -4590,11 +4663,11 @@ function getEntryIntegrityEngine(a){
   };
 }
 function getSwingValidationEngine(a){
-  const m=a.math40;
+  const m=a.math50;
   if(m){
     const valid=m.direction!=="WAIT", ok=valid&&m.blocker==="NONE"&&m.confirmed===true;
     const validation=ok?"BUY":valid?"WAIT":"NO TRADE";
-    return {validation,entryMode:ok?m.model+" CONFIRMED":"NO ENTRY",reason:ok?m.model+" passed volatility-adjusted pattern and risk checks.":m.blocker,blocker:m.blocker,readiness:m.score,structureValid:valid&&m.blocker!=="STRUCTURE RISK",structureApplicable:valid,triggerConfirmed:!!m.confirmed,trigger:m.trigger?.toFixed(2)||"N/A",invalidation:m.invalidation?.toFixed(2)||"N/A",nextSessionTrigger:"N/A",nextSessionInvalidation:"N/A",buyWindow:"45-75 DTE MONTHLY",monthlyThesis:ok?"STRONG":"WEAK",entryIntegrity:{status:ok?"CLEAR":"WAIT",structureState:m.model,reason:m.blocker}};
+    return {validation,entryMode:ok?m.model+" CONFIRMED":"NO ENTRY",reason:ok?m.model+" passed volatility-adjusted pattern and risk checks.":m.blocker,blocker:m.blocker,readiness:m.score,structureValid:valid&&m.gates?.find(g=>g.name==="Structural risk")?.pass===true,structureApplicable:valid,triggerConfirmed:!!m.confirmed,trigger:m.trigger?.toFixed(2)||"N/A",invalidation:m.invalidation?.toFixed(2)||"N/A",nextSessionTrigger:"N/A — reassess next close",nextSessionInvalidation:"N/A — reassess next close",buyWindow:"15+ DTE (45-75 preferred)",monthlyThesis:ok?"STRONG":"WEAK",entryIntegrity:{status:ok?"CLEAR":"WAIT",structureState:m.model,reason:m.blocker}};
   }
 
   a = ensureEngineDefaults(a);
@@ -4784,6 +4857,11 @@ originalStructureValid:
       latestDecision:d.decision
     };
 
+    snapshot.trend51=existing.trend51||null;
+    if(!snapshot.trend51 && position._baselineProvenance==='ENTRY_THESIS' && a.math50?.blocker==='NONE' && a.math50.confirmed && a.math50.direction==='BUY '+resolved.type){
+      const m=a.math50, sign=resolved.type==='CALL'?1:-1;
+      if(Number.isFinite(m.invalidation)&&m.invalidation>0&&Number.isFinite(m.reward)&&m.reward>0&&price>0)snapshot.trend51={stop:m.invalidation,target:price*(1+sign*m.reward),model:m.model,entryPrice:price};
+    }
     snapshot.contractIdentity = contractKey;
     store[contractKey] = snapshot;
     setStore(PREDATOR_POSITION_THESIS_KEY, store);
@@ -4819,6 +4897,7 @@ function removePositionThesisSnapshot(ticker,position={}){
 }
 
 function getPositionCommandAuthority(ticker, a, position={}, scanContext={}){
+  if(["CALL","PUT"].includes(position.type))return predatorPositionAuthority51(ticker,a,position,scanContext);
   const p = getPersistentPositionRead(ticker, a, position, scanContext);
 
   // v47.7.4 COMMAND INTEGRITY LOCK:
@@ -5819,6 +5898,7 @@ function getContractGrader(a, contract={}){
 
   const hardReject =
     d.decision !== "BUY" ||
+    !Number.isFinite(dte) || dte <= 14 ||
     !capitalFits ||
     spreadScore <= 10 ||
     (delta > 0 && delta < 0.25);
@@ -6016,7 +6096,7 @@ function evaluateManualEntryGate(p){
   if(p.contractStatus!=="COMPLETE") return fail("NO TRADE","Contract data is incomplete or invalid.");
   if(!Number.isFinite(p.strike)||p.strike<=0||!Number.isFinite(p.sharePrice)||p.sharePrice<=0) return fail("NO TRADE","Contract strike or underlying reference price is missing.");
   if(Math.abs(p.sharePrice-p.price)/p.price>0.005) return fail("WAIT","Contract underlying reference and entry quote differ by more than 0.5%. Refresh both.");
-  if(!Number.isFinite(p.dte)||p.dte<45||p.dte>75) return fail("NO TRADE","Contract expiration is outside the preferred 45–75 DTE range.");
+  if(!Number.isFinite(p.dte)||p.dte<=14) return fail("NO TRADE","Contract must have more than 14 DTE.");
   if(!Number.isFinite(p.bid)||!Number.isFinite(p.ask)||p.bid<=0||p.ask<p.bid) return fail("NO TRADE","Option bid/ask quote is invalid.");
   if(Number.isFinite(p.mark)&&p.mark>0&&(p.mark<p.bid||p.mark>p.ask)) return fail("NO TRADE","Contract mark is outside the quoted bid/ask.");
   const spread=(p.ask-p.bid)/((p.ask+p.bid)/2)*100;
@@ -6465,7 +6545,7 @@ function getSimplePredatorDecision(a){
     upgrade = String(swing.blocker||"").includes("PRICE") ? `Latest close did not confirm the prior-session trigger ($${swing.trigger}). Next-session planned trigger: $${swing.nextSessionTrigger}. Recheck after that close.` : "Upgrade to BUY when the remaining swing blocker clears.";
   }
 
-  return {decision,color,direction,reason,action,upgrade,expiration,invalidation,conviction:a.math40?.score ?? safeNum(getPredatorConvictionEngine(a)?.conviction,0),accountFit:fit.fit,policy,swingValidation:swing,setupStatus:swing.monthlyThesis==="ELITE"?"ELITE MONTHLY SETUP":swing.monthlyThesis==="STRONG"?"GOOD MONTHLY SETUP":"WEAK / REJECTED SETUP",entryStatus:decision==="BUY"?swing.entryMode:decision==="WAIT"?"ENTRY NOT APPROVED YET":"NO ENTRY"};
+  return {decision,color,direction,reason,action,upgrade,expiration,invalidation,conviction:a.math50?.score ?? safeNum(getPredatorConvictionEngine(a)?.conviction,0),accountFit:fit.fit,policy,swingValidation:swing,setupStatus:swing.monthlyThesis==="ELITE"?"ELITE MONTHLY SETUP":swing.monthlyThesis==="STRONG"?"GOOD MONTHLY SETUP":"WEAK / REJECTED SETUP",entryStatus:decision==="BUY"?swing.entryMode:decision==="WAIT"?"ENTRY NOT APPROVED YET":"NO ENTRY"};
 }
 function getEntryClassificationLabel(a){
   const d = getSimplePredatorDecision(a);
@@ -6501,7 +6581,7 @@ function getBuyFunnelDiagnostics(a){
   const triggerApplicable = entryLocationApplicable && swing.trigger !== "N/A";
   const finalBuyApproved = simple.decision === "BUY" && swing.validation === "BUY" && swing.triggerConfirmed;
 
-  const gates = a.math40 ? [{name:"Pattern",state:a.math40.direction!=="WAIT"?"PASS":"BLOCK",detail:a.math40.model},{name:"Pattern risk",state:a.math40.blocker==="NONE"?"PASS":"BLOCK",detail:a.math40.blocker},{name:"Estimated affordability",state:getAccountFit(a,"MOMENTUM").affordable?"PASS":"BLOCK",detail:getAccountFit(a,"MOMENTUM").fit},{name:"Execution BUY Authority",state:finalBuyApproved?"PASS":"BLOCK",detail:simple.decision}] : [
+  const gates = a.math50 ? [{name:"Pattern",state:a.math50.direction!=="WAIT"?"PASS":"BLOCK",detail:a.math50.model},...(a.math50.gates||[]).map(g=>({name:g.name,state:g.pass?"PASS":"BLOCK",detail:g.detail})),{name:"Estimated affordability",state:getAccountFit(a,"MOMENTUM").affordable?"PASS":"BLOCK",detail:getAccountFit(a,"MOMENTUM").fit},{name:"Execution BUY Authority",state:finalBuyApproved?"PASS":"BLOCK",detail:simple.decision}] : [
     {name:"Directional Setup", state:validDirection ? "PASS" : "BLOCK", detail:a.direction || "WAIT"},
     {name:"Alignment", state:alignment >= 60 ? "PASS" : "BLOCK", detail:`${Math.round(alignment)}/100`},
     {name:"No-Trade Zone", state:noTrade === "CLEAR" ? "PASS" : "BLOCK", detail:noTrade},
@@ -6643,7 +6723,7 @@ function renderSimpleDecisionSnapshot(a, source=""){
     ? getPredatorConvictionEngine(a)
     : {conviction:safeNum(d.conviction,50)};
 
-  const confidence = safeNum(convictionEngine.conviction, safeNum(d.conviction,50));
+  const confidence = a.math50?.score ?? safeNum(convictionEngine.conviction, safeNum(d.conviction,50));
   const displayDecision = unified.headline;
 
   let decisionColor = "red";
@@ -6672,7 +6752,7 @@ function renderSimpleDecisionSnapshot(a, source=""){
         </div>
 
         <div class="simple-summary-tile">
-          <div class="metric"><b>Bot Confidence</b><br>${confidence}/100</div>
+          <div class="metric"><b>Setup Quality (not probability)</b><br>${confidence}/100</div>
         </div>
 
         <div class="simple-summary-tile">
@@ -6703,6 +6783,8 @@ function renderExpirationPolicyCard(a){
 
 
 function getPredatorConvictionEngine(a){
+  if(a.math50){const d=getSimplePredatorDecision(a);const f=getAccountFit(a,"MOMENTUM");const buy=d.decision==="BUY";return {conviction:a.math50.score,tier:buy?"QUALIFIED SETUP":d.decision,color:d.color,sizeLabel:buy?"VERIFY CONTRACT":"NO POSITION",riskPct:0,riskDollars:0,capitalPct:0,maxCapital:f.budget,estimatedContractCost:f.capitalRequired,contracts:0,aggression:"NONE",coach:d.reason,nextAction:d.action,reasonsFor:[],reasonsAgainst:[],triggerReady:buy};}
+
   a = ensureEngineDefaults(a);
   const brain = typeof getPredatorBrain === "function" ? getPredatorBrain(a) : null;
   const session = typeof getDynamicConfirmationEngine === "function" ? getDynamicConfirmationEngine(a) : null;
@@ -7101,7 +7183,7 @@ function renderPredatorBotDecision(a){
     <div class="bot-decision-main ${color}">${bot.action}</div>
     <div class="bot-grid">
       <div class="bot-tile"><div class="metric"><b>Status:</b><br><span class="${color}">${bot.status}</span></div></div>
-      <div class="bot-tile"><div class="metric"><b>Bot Confidence:</b><br>${bot.confidence}/100</div></div>
+      <div class="bot-tile"><div class="metric"><b>Setup Quality:</b><br>${bot.confidence}/100</div></div>
       <div class="bot-tile"><div class="metric"><b>Setup Grade:</b><br><span class="${signalClass(bot.grade)}">${bot.grade}</span></div></div>
       <div class="bot-tile"><div class="metric"><b>Size:</b><br>${bot.positionSize}</div></div>
     </div>
@@ -7648,12 +7730,22 @@ function renderPositionScanSafely(results){
   }
 }
 
+function renderTrendPosition51(r){
+ const c=r._canonicalPositionAuthority||{}, t=c.trend51||{}, b=c.baseline51||{};
+ const cached=r._scanContext?.mode==='CACHE';
+ const saved=savedPositions.find(p=>positionIdentityV492(p)===r.positionIdentity);
+ const q=saved?predatorVerifiedQuote(saved):null;
+ const quoteOK=!!(q&&r.manualQuote&&q.checkedAt===r.manualQuote.checkedAt&&q.bid===r.manualQuote.bid&&q.ask===r.manualQuote.ask);
+ const action=cached?'CACHED REFERENCE — NOT LIVE':(!quoteOK&&/TAKE PROFIT|REDUCE/.test(c.title||'')?'WATCH / VERIFY':c.title||'WATCH / VERIFY');
+ const fmt=x=>Number.isFinite(x)?x.toFixed(2):'N/A';
+ return `<div class="card"><div class="section-title">Unified Position Intelligence — ${escapeHtml(r.ticker)} ${escapeHtml(r.type)} ${escapeHtml(r.strike)}</div><div class="command-action ${action==='EXIT'?'red':action==='HOLD'||action==='TAKE PROFIT'?'green':'yellow'}">${escapeHtml(action)}</div><div class="metric">${escapeHtml(cached?'Run a fresh scan before acting.':c.reason||'No verified decision.')}</div><div class="metric">Expiration: ${escapeHtml(r.expiration)} · DTE: ${escapeHtml(r.dte)}</div><div class="metric">Completed close: $${fmt(t.close)} · EMA20: $${fmt(t.ema20)} · EMA50: $${fmt(t.ema50)} · RSI: ${fmt(t.rsi)}</div><div class="metric">Recorded invalidation: ${fmt(b.stop)} · Modeled target: ${fmt(b.target)}</div><div class="metric">Bid-based P/L: ${quoteOK?fmt(c.pnl51)+'%':'Unknown — verify Robinhood quote'}</div><div class="metric muted">Review next completed close; no intraday monitoring. Target is a scenario, not a forecast. Provisional premium stop −35%, profit review +50%.</div></div>`;
+}
 function renderPositionCards(results){
   if(results && typeof results.then === "function"){
     return renderPositionScanSafely(results);
   }
   results = Array.isArray(results) ? results : [];
-  return results.map(r=>`
+  return results.map(r=>["CALL","PUT"].includes(r.type)&&r.status!=="UNAVAILABLE"?renderTrendPosition51(r):`
     <div class="card ${r.cardClass}">
       ${r.status === "UNAVAILABLE" ? `<div class="card sell-alert"><div class="section-title">DATA UNAVAILABLE — NO POSITION RECOMMENDATION</div><div class="metric">Predator could not verify market data for this contract. HOLD, REDUCE, TAKE PROFIT, and EXIT have not been evaluated. Check your broker and run a fresh Live Position Scan.</div><div class="metric">Reason: ${escapeHtml(r.reason || "Missing data")}</div></div>` : ""}
       <div class="section-title">Predator Command Center</div>
@@ -8210,6 +8302,7 @@ function renderCompact(ticker, a, source=""){
 function applyPortfolioAlertSummary(results, sourceLabel){
   let redAlerts = 0, yellowAlerts = 0;
   results.forEach(m=>{
+    if(['CALL','PUT'].includes(m.type)){if(m._scanContext?.mode==='CACHE')yellowAlerts++;else if(m.status==='UNAVAILABLE'||m._canonicalPositionAuthority?.title==='EXIT')redAlerts++;else if(m._canonicalPositionAuthority?.title!=='HOLD')yellowAlerts++;return;}
     if(m.status === "STRIKE NOW" || m.status === "LOCK PROFITS" || m.status === "UNAVAILABLE") redAlerts++;
     else if(m.status === "STALKING") yellowAlerts++;
   });
@@ -8365,7 +8458,7 @@ function saveFreshTickerAnalysis(ticker,analysisData,priceSource="Previous Scan"
     if(!status.current||!status.candleDate){predatorCacheAudit(symbol,"Save rejected: completed candle unverified");return;}
     const cache=getFreshScanCache();
     const existing=cache[symbol];
-    if(existing?.analysisData?.math40){
+    if(existing?.analysisData?.math50){
       const verified=predatorVerifiedAnalysisCandle(symbol,existing);
       if(verified.date===status.candleDate){
         if(!existing.candleDate){existing.candleDate=verified.date;setStore(PREDATOR_SCAN_CACHE_KEY,cache);}
@@ -8384,7 +8477,7 @@ function getFreshTickerAnalysis(ticker){
     const symbol=normalizeTicker(ticker);
     const cache=getFreshScanCache();
     const item=cache[symbol];
-    if(item?.analysisData && !item.analysisData.math40)return null;
+    if(item?.analysisData && !item.analysisData.math50)return null;
     if(!item?.analysisData||!item?.savedAt){predatorCacheAudit(symbol,"No saved analysis");return null;}
     const ageMs=Date.now()-Date.parse(item.savedAt);
     if(!Number.isFinite(ageMs)||ageMs<0||ageMs>PREDATOR_SCAN_CACHE_TTL_MS){predatorCacheAudit(symbol,"Saved analysis expired");return null;}
@@ -8805,7 +8898,7 @@ async function scanList(list, title){
           <div class="metric"><b>${r.ticker}</b> - <span class="green">${r.finalDecision.direction}</span></div>
           <div class="metric"><b>Stock signal:</b> <span class="green">${r.finalDecision.direction} — DAILY-CLOSE APPROVED</span></div>
           <div class="metric yellow"><b>Individual analysis:</b> With the same dated completed close and account settings, individual analysis shows the same BUY CALL/PUT stock signal. Verify current price and the exact Robinhood contract before placing any order.</div>
-          <div class="metric"><b>Bot Confidence:</b> ${r.conviction}/100</div>
+          <div class="metric"><b>Setup Quality:</b> ${r.conviction}/100</div>
           <div class="metric"><b>Expiration:</b> ${r.finalDecision.expiration}</div>
           <div class="metric"><b>Account Fit:</b> ${r.finalDecision.accountFit}</div>
           <div class="metric"><b>Why:</b> ${r.finalDecision.reason}</div>
@@ -8894,7 +8987,7 @@ function positionPortfolioFingerprintV492(positions){
   })));
 }
 function positionCacheValidV492(cache,positions){
-  if(!cache || !Array.isArray(cache.results) || !Array.isArray(positions))return false;
+  if(!cache || cache.build!=="v50.1" || !Array.isArray(cache.results) || !Array.isArray(positions))return false;
   if(cache.portfolioFingerprint !== positionPortfolioFingerprintV492(positions))return false;
   if(cache.results.length !== positions.length)return false;
   return cache.results.every((r,i)=>r && r.positionIdentity===positionIdentityV492(positions[i]));
@@ -8914,7 +9007,7 @@ async function scanMyPositions(){
   let results = [];
   const liveScanId = makeLivePositionScanId();
   const liveScanContext = {scanId:liveScanId,mode:"LIVE"};
-  let cache = { scannedAt: new Date().toISOString(), scanId:liveScanId, portfolioFingerprint:positionPortfolioFingerprintV492(savedPositions), results: [] };
+  let cache = { build:"v50.1", scannedAt: new Date().toISOString(), scanId:liveScanId, portfolioFingerprint:positionPortfolioFingerprintV492(savedPositions), results: [] };
 
   for(let i=0; i<savedPositions.length; i++){
     const p = savedPositions[i], ticker = normalizeTicker(p.ticker);
@@ -9043,7 +9136,7 @@ getContractGrader = function(a, contract={}){
   const contractDebit=integrity.effectiveMark>0?integrity.effectiveMark*100:0;
   const maxContractDebit=safeNum(g.maxPremium,0)>0?safeNum(g.maxPremium,0)*100:0;
   const capitalFits=maxContractDebit<=0?true:(contractDebit>0&&contractDebit<=maxContractDebit+0.0001);
-  const outsideDte=integrity.dte<45||integrity.dte>75;
+  const outsideDte=integrity.dte<=14;
   const wideSpread=integrity.spreadPct===null||integrity.spreadPct>20;
   const weakLiquidity=integrity.volume<10&&integrity.openInterest<50;
   const hardReject=d.decision!=="BUY"||!capitalFits||outsideDte||wideSpread||weakLiquidity||Math.abs(safeNum(contract.delta,0))<0.25;
@@ -9065,7 +9158,7 @@ getContractGrader = function(a, contract={}){
   else if(integrity.status==="INCOMPLETE") primaryWarning="CONTRACT DATA INCOMPLETE";
   else if(integrity.status==="INVALID") primaryWarning="CONTRACT DATA INVALID";
   else if(!capitalFits) primaryWarning="PREMIUM EXCEEDS ACCOUNT LIMIT";
-  else if(outsideDte) primaryWarning="DTE OUTSIDE 45-75 TARGET";
+  else if(outsideDte) primaryWarning="DTE MUST EXCEED 14";
   else if(wideSpread) primaryWarning="BID/ASK SPREAD TOO WIDE";
   else if(weakLiquidity) primaryWarning="LOW LIQUIDITY";
   else if(g.deltaScore<60) primaryWarning="DELTA OUTSIDE TARGET";
@@ -9241,15 +9334,15 @@ function predatorResearchReplay(csv){
  const groups=new Map();
  for(const line of lines){if(!line.trim())continue;const [date,ticker,raw,...extra]=line.split(',').map(x=>x.trim());const close=Number(raw);if(extra.length||!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date))||! /^[A-Z][A-Z0-9.-]{0,9}$/i.test(ticker)||!Number.isFinite(close)||close<=0)throw Error('Invalid CSV row: '+line.slice(0,80));const key=ticker.toUpperCase();if(!groups.has(key))groups.set(key,[]);groups.get(key).push({date,close});}
  const allDates=[...new Set([...groups.values()].flat().map(r=>r.date))].sort();const split=allDates[Math.floor(allDates.length*.7)];
- const models=['Production v49.40','A Breakout','B Pullback','C Early trend'];const stats={};const blockers={};let evaluated=0;
+ const models=['Baseline v49.41','Production v50.0','Compression breakout','Trend pullback'];const stats={};const blockers={};let evaluated=0;
  for(const model of models)for(const segment of ['Development','Holdout'])stats[model+' / '+segment]={signals:0,eligible:0,returns:{5:[],10:[],20:[]},adverse:[]};
  for(const rows of groups.values()){
   rows.sort((a,b)=>a.date.localeCompare(b.date));if(new Set(rows.map(r=>r.date)).size!==rows.length)throw Error('Duplicate ticker/date');
   for(let i=59;i<rows.length-21;i++){
    const segment=rows[i].date<split?'Development':'Holdout';if(segment==='Development'&&rows[i+21].date>=split)continue;
-   const c=rows.slice(i-59,i+1).reverse().map(r=>r.close);const m=predatorMath40(c);const d={decision:m.blocker==='NONE'&&m.confirmed?'BUY':'NO TRADE',direction:m.direction};evaluated++;
+   const c=rows.slice(i-59,i+1).reverse().map(r=>r.close);const m=predatorTrend50(c);const d={decision:m.blocker==='NONE'&&m.confirmed?'BUY':'NO TRADE',direction:m.direction};evaluated++;
    const b=m.blocker;if(d.decision!=='BUY')blockers[b]=(blockers[b]||0)+1;
-   const signals=[];if(d.decision==='BUY'){signals.push({model:models[0],direction:d.direction});signals.push({model:({'BREAKOUT':models[1],'PULLBACK':models[2],'EARLY TREND':models[3]})[m.model],direction:d.direction});}
+   const signals=[];const baseline=predatorBaseline41(c);if(baseline.blocker==='NONE'&&baseline.confirmed)signals.push({model:models[0],direction:baseline.direction});if(d.decision==='BUY'){signals.push({model:models[1],direction:d.direction});signals.push({model:m.model==='COMPRESSION BREAKOUT'?models[2]:models[3],direction:d.direction});}
    for(const model of models)stats[model+' / '+segment].eligible++;
    for(const signal of signals){const st=stats[signal.model+' / '+segment];st.signals++;const sign=signal.direction==='BUY CALL'?1:-1;const entry=rows[i+1].close;for(const h of [5,10,20])st.returns[h].push(sign*(rows[i+1+h].close/entry-1)*100);st.adverse.push(Math.min(0,...rows.slice(i+2,i+22).map(r=>sign*(r.close/entry-1)*100)));}
   }
@@ -9259,8 +9352,8 @@ function predatorResearchReplay(csv){
 }
 function predatorResearchMount(){
  const host=document.getElementById('predatorDiagnostics');if(!host||document.getElementById('predatorResearchLab'))return;
- const box=document.createElement('div');box.id='predatorResearchLab';box.className='card';box.innerHTML='<div class="section-title">Strategy validation lab — research only</div><p>Import historical daily closes (CSV: date,ticker,close). Use split-adjusted prices and complete trading sessions. No API requests. Candidates do not alter production signals. All rows use identical stock-only rules without affordability; pattern rows partition the production signals (not independent competing strategies). Entry proxy: next session close. Returns are directional stock moves, not option P&amp;L. Overlapping signals are not independent trades.</p><input id="predatorResearchFile" type="file" accept=".csv,text/csv"><button type="button" id="predatorResearchRun">Run historical comparison</button><pre id="predatorResearchResult" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>';host.appendChild(box);
- box.querySelector('button').onclick=async()=>{const out=box.querySelector('pre');try{const f=box.querySelector('input').files[0];if(!f)throw Error('Select a CSV first.');if(f.size>5000000)throw Error('CSV exceeds 5 MB.');const r=predatorResearchReplay(await f.text());out.textContent='Evaluated: '+r.evaluated+' ticker-sessions | Holdout starts '+r.split+'\n'+r.rows.map(x=>x.name+'\nSignals: '+x.signals+'/'+x.eligible+' | 5d: '+x.mean5+' | 10d: '+x.mean10+' | 20d: '+x.mean20+' | Positive 20d: '+x.positive20+' | Mean worst 20d: '+x.adverse20).join('\n\n')+'\n\nBaseline blockers: '+JSON.stringify(r.blockers,null,2);}catch(e){out.textContent=e.message;}};
+ const box=document.createElement('div');box.id='predatorResearchLab';box.className='card';box.innerHTML='<div class="section-title">Strategy validation lab — research only</div><p>Import historical daily closes (CSV: date,ticker,close). Use split-adjusted prices and complete trading sessions. No API requests. Candidates do not alter production signals. All rows use identical stock-only rules without affordability; baseline and production are compared; pattern rows partition production signals. Entry proxy: next session close. Returns are directional stock moves, not option P&amp;L. Overlapping signals are not independent trades.</p><input id="predatorResearchFile" type="file" accept=".csv,text/csv"><button type="button" id="predatorResearchRun">Run historical comparison</button><pre id="predatorResearchResult" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>';host.appendChild(box);
+ box.querySelector('button').onclick=async()=>{const out=box.querySelector('pre');try{const f=box.querySelector('input').files[0];if(!f)throw Error('Select a CSV first.');if(f.size>5000000)throw Error('CSV exceeds 5 MB.');const r=predatorResearchReplay(await f.text());out.textContent='Evaluated: '+r.evaluated+' ticker-sessions | Holdout starts '+r.split+'\n'+r.rows.map(x=>x.name+'\nSignals: '+x.signals+'/'+x.eligible+' | 5d: '+x.mean5+' | 10d: '+x.mean10+' | 20d: '+x.mean20+' | Positive 20d: '+x.positive20+' | Mean worst 20d: '+x.adverse20).join('\n\n')+'\n\nProduction blockers: '+JSON.stringify(r.blockers,null,2);}catch(e){out.textContent=e.message;}};
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',predatorResearchMount);else predatorResearchMount();
 
