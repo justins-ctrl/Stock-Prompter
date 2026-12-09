@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-    <title>Signal Predator AI v49.37 Three-Tab Dashboard</title>
+    <title>Signal Predator AI v49.38 Three-Tab Dashboard</title>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -293,7 +293,7 @@ body.advanced-on .scan-support{display:block}
 <div class="container">
   <div class="title">Signal Predator AI</div>
     <div class="subtitle">Daily-close signals • Monthly calls and puts</div>
-    <div class="metric muted" id="predatorBuildMarker">Build: v49.37 • Persistent analysis-cache repair • Manual quotes are not live-verified</div>
+    <div class="metric muted" id="predatorBuildMarker">Build: v49.38 • Strategy validation lab • Manual quotes are not live-verified</div>
 
   <div class="card">
     <div class="section-title">Predator Console</div>
@@ -649,7 +649,7 @@ function normalizeTicker(ticker){
 }
 
 // v47.9 - Separate candidate universes and read-only calibration research.
-      const PREDATOR_BUILD_ID = "v49.37";
+      const PREDATOR_BUILD_ID = "v49.38";
 const PREDATOR_BUY_UNIVERSE = Object.freeze(["SPY","QQQ","IWM","NVDA","AMD","AAPL","AMZN","META","MSFT","TSLA","INTC","BAC","XLF","SOFI","HOOD","MARA","HIMS","RIVN","U","CCL","AAL","PFE","F","ARKK","SMH"]);
 const PREDATOR_SELL_UNIVERSE = Object.freeze(["F","SOFI","PFE","CCL","AAL","BAC","INTC","RIVN","U","MARA"]);
 const PREDATOR_UNIVERSE_BATCH_SIZE = 15;
@@ -6573,7 +6573,7 @@ function getDailyCloseScanDecision(a){
 function getOpportunityFunnelRow(a){
   const d = getDailyCloseScanDecision(a);
   const s = d.swingValidation || getSwingValidationEngine(a);
-  return {decision:d.decision,screeningCandidate:d.screeningCandidate===true,blocker:s.blocker||"UNKNOWN",blockerDetail:s.blocker === "NO-TRADE ZONE" ? `${a.noTradeZone?.zone||"UNKNOWN"}: ${a.noTradeZone?.reason||""}` : s.reason,readiness:s.readiness||0,direction:d.direction,trigger:s.trigger||"N/A",invalidation:s.invalidation||"N/A",expiration:d.expiration,reason:d.reason};
+  return {decision:d.decision,screeningCandidate:d.screeningCandidate===true,blocker:!getAccountFit(a,"MOMENTUM").affordable && ["BUY CALL","BUY PUT"].includes(d.direction) ? "ESTIMATED CONTRACT AFFORDABILITY" : s.blocker||"UNKNOWN",blockerDetail:!getAccountFit(a,"MOMENTUM").affordable && ["BUY CALL","BUY PUT"].includes(d.direction) ? d.reason : s.blocker === "NO-TRADE ZONE" ? `${a.noTradeZone?.zone||"UNKNOWN"}: ${a.noTradeZone?.reason||""}` : s.reason,readiness:s.readiness||0,direction:d.direction,trigger:s.trigger||"N/A",invalidation:s.invalidation||"N/A",expiration:d.expiration,reason:d.reason};
 }
 
 function renderOpportunityFunnelSummary(rows, title="Opportunity Funnel"){
@@ -6581,10 +6581,10 @@ function renderOpportunityFunnelSummary(rows, title="Opportunity Funnel"){
   const counts = {BUY:0,WAIT:0,"NO TRADE":0};
   const screeningCandidates = rows.filter(r=>r.screeningCandidate === true).length;
   const blockers = {};
-  rows.forEach(r=>{ counts[r.decision]=(counts[r.decision]||0)+1; const b=r.blocker === "NO-TRADE ZONE" ? `NO-TRADE ZONE / ${String(r.blockerDetail||"UNKNOWN").split(":")[0]}` : r.blocker||"UNKNOWN"; blockers[b]=(blockers[b]||0)+1; });
+  rows.forEach(r=>{ counts[r.decision]=(counts[r.decision]||0)+1; if(r.decision === "BUY")return; const b=r.blocker === "NO-TRADE ZONE" ? `NO-TRADE ZONE / ${String(r.blockerDetail||"UNKNOWN").split(":")[0]}` : r.blocker||"UNKNOWN"; blockers[b]=(blockers[b]||0)+1; });
   const topBlocker = Object.entries(blockers).sort((a,b)=>b[1]-a[1])[0];
   const nearMisses = rows.filter(r=>r.decision==="WAIT").sort((a,b)=>b.readiness-a.readiness).slice(0,3);
-  return `<div class="card"><div class="section-title">${title}</div><div class="metric"><b>Live BUY execution verified:</b> 0 (daily-close scan)</div><div class="metric"><b>Daily-close BUY approvals (execution unverified):</b> ${screeningCandidates}</div><div class="metric"><b>WAIT:</b> ${counts.WAIT||0}</div><div class="metric"><b>NO TRADE:</b> ${counts["NO TRADE"]||0}</div><div class="metric"><b>Most Common Blocker:</b> ${topBlocker?`${topBlocker[0]} (${topBlocker[1]})`:"NONE"}</div>${nearMisses.length?`<div class="divider"></div><div class="section-title">Closest Near-Misses</div>${nearMisses.map(r=>`<div class="card" style="padding:10px;margin-top:8px;"><div class="metric"><b>${r.ticker||""}</b> ${r.direction} - ${r.readiness}% READY</div><div class="metric"><b>Blocker:</b> ${r.blocker}</div><div class="metric"><b>Blocker detail:</b> ${escapeHtml(String(r.blockerDetail||""))}</div><div class="metric"><b>Completed-close trigger:</b> ${r.trigger==="N/A"?"N/A":"$"+r.trigger}</div><div class="metric"><b>Invalidation:</b> ${r.invalidation==="N/A"?"N/A":"$"+r.invalidation}</div><div class="metric"><b>Why:</b> ${r.reason}</div></div>`).join("")}`:""}</div>`;
+  return `<div class="card"><div class="section-title">${title}</div><div class="metric"><b>Live BUY execution verified:</b> 0 (daily-close scan)</div><div class="metric"><b>Daily-close BUY approvals (execution unverified):</b> ${screeningCandidates}</div><div class="metric"><b>WAIT:</b> ${counts.WAIT||0}</div><div class="metric"><b>NO TRADE:</b> ${counts["NO TRADE"]||0}</div><div class="metric"><b>Most Common Blocker:</b> ${topBlocker?`${topBlocker[0]} (${topBlocker[1]})`:"NONE"}</div>${nearMisses.length?`<div class="divider"></div><div class="section-title">Closest Near-Misses</div>${nearMisses.map(r=>`<div class="card" style="padding:10px;margin-top:8px;"><div class="metric"><b>${r.ticker||""}</b> WAIT — ${String(r.direction).replace("BUY ","")} SETUP - ${r.readiness}% READY</div><div class="metric"><b>Blocker:</b> ${r.blocker}</div><div class="metric"><b>Blocker detail:</b> ${escapeHtml(String(r.blockerDetail||""))}</div><div class="metric"><b>Completed-close trigger:</b> ${r.trigger==="N/A"?"N/A":"$"+r.trigger}</div><div class="metric"><b>Invalidation:</b> ${r.invalidation==="N/A"?"N/A":"$"+r.invalidation}</div><div class="metric"><b>Why:</b> ${r.reason}</div></div>`).join("")}`:""}</div>`;
 }
 
 function renderSimpleDecisionSnapshot(a, source=""){
@@ -9168,6 +9168,54 @@ if(typeof renderGradeFilterSummary === 'function') renderGradeFilterSummary();
  }
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot,{once:true});else boot();
 })();
+</script>
+<script>
+
+// v49.38 research only: no candidate may authorize a production trade.
+function predatorResearchCandidates(c){
+ if(c.length<60 || c.some(x=>!Number.isFinite(x)||x<=0))return [];
+ const mean=a=>a.reduce((x,y)=>x+y,0)/a.length;
+ const p=c[0], prev=c[1], m20=mean(c.slice(0,20)), m50=mean(c.slice(0,50)), prior20=mean(c.slice(1,21));
+ const out=[];
+ for(const sign of [1,-1]){
+  const direction=sign===1?'BUY CALL':'BUY PUT';
+  const trend=sign*(m20-m50)>0 && sign*(p-m20)>0;
+  const move=sign*(p/prev-1), extension=sign*(p/m20-1);
+  const prior=c.slice(1,21), barrier=sign===1?Math.max(...prior):Math.min(...prior);
+  if(trend && sign*(p-barrier)>0 && move>=.0048 && extension<=.08)out.push({model:'A Breakout',direction});
+  if(trend && sign*(prev/prior20-1)>=-.02 && sign*(prev/prior20-1)<=.02 && move>=.0048 && extension<=.05 && sign*(prev-c[3])<0)out.push({model:'B Pullback',direction});
+  if(trend && sign*(prior20-mean(c.slice(1,51)))<=0 && move>=.0048 && extension<=.05)out.push({model:'C Early trend',direction});
+ }
+ return out;
+}
+function predatorResearchReplay(csv){
+ const lines=csv.trim().split(/\r?\n/); if(lines.shift().trim().toLowerCase()!=='date,ticker,close')throw Error('Required header: date,ticker,close');
+ const groups=new Map();
+ for(const line of lines){if(!line.trim())continue;const [date,ticker,raw,...extra]=line.split(',').map(x=>x.trim());const close=Number(raw);if(extra.length||!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date))||! /^[A-Z][A-Z0-9.-]{0,9}$/i.test(ticker)||!Number.isFinite(close)||close<=0)throw Error('Invalid CSV row: '+line.slice(0,80));const key=ticker.toUpperCase();if(!groups.has(key))groups.set(key,[]);groups.get(key).push({date,close});}
+ const allDates=[...new Set([...groups.values()].flat().map(r=>r.date))].sort();const split=allDates[Math.floor(allDates.length*.7)];
+ const models=['Baseline v49.37','A Breakout','B Pullback','C Early trend'];const stats={};const blockers={};let evaluated=0;
+ for(const model of models)for(const segment of ['Development','Holdout'])stats[model+' / '+segment]={signals:0,eligible:0,returns:{5:[],10:[],20:[]},adverse:[]};
+ for(const rows of groups.values()){
+  rows.sort((a,b)=>a.date.localeCompare(b.date));if(new Set(rows.map(r=>r.date)).size!==rows.length)throw Error('Duplicate ticker/date');
+  for(let i=59;i<rows.length-21;i++){
+   const segment=rows[i].date<split?'Development':'Holdout';if(segment==='Development'&&rows[i+21].date>=split)continue;
+   const c=rows.slice(i-59,i+1).reverse().map(r=>r.close);const a=analyze(c,c[0]);const d=getDailyCloseScanDecision(a);evaluated++;
+   const b=getOpportunityFunnelRow(a).blocker;if(d.decision!=='BUY')blockers[b]=(blockers[b]||0)+1;
+   const signals=predatorResearchCandidates(c);if(d.decision==='BUY')signals.push({model:models[0],direction:d.direction});
+   for(const model of models)stats[model+' / '+segment].eligible++;
+   for(const signal of signals){const st=stats[signal.model+' / '+segment];st.signals++;const sign=signal.direction==='BUY CALL'?1:-1;const entry=rows[i+1].close;for(const h of [5,10,20])st.returns[h].push(sign*(rows[i+1+h].close/entry-1)*100);st.adverse.push(Math.min(0,...rows.slice(i+2,i+22).map(r=>sign*(r.close/entry-1)*100)));}
+  }
+ }
+ const mean=a=>a.length?(a.reduce((x,y)=>x+y,0)/a.length).toFixed(2)+'%':'N/A';
+ return {evaluated,split,blockers,rows:Object.entries(stats).map(([name,x])=>({name,signals:x.signals,eligible:x.eligible,mean5:mean(x.returns[5]),mean10:mean(x.returns[10]),mean20:mean(x.returns[20]),positive20:x.signals?(100*x.returns[20].filter(v=>v>0).length/x.signals).toFixed(1)+'%':'N/A',adverse20:mean(x.adverse)}))};
+}
+function predatorResearchMount(){
+ const host=document.getElementById('predatorDiagnostics');if(!host||document.getElementById('predatorResearchLab'))return;
+ const box=document.createElement('div');box.id='predatorResearchLab';box.className='card';box.innerHTML='<div class="section-title">Strategy validation lab — research only</div><p>Import historical daily closes (CSV: date,ticker,close). Use split-adjusted prices and complete trading sessions. No API requests. Candidates do not alter production signals. Baseline uses current saved account settings; candidate patterns are stock-only and not affordability-filtered. Entry proxy: next session close. Returns are directional stock moves, not option P&amp;L. Overlapping signals are not independent trades.</p><input id="predatorResearchFile" type="file" accept=".csv,text/csv"><button type="button" id="predatorResearchRun">Run historical comparison</button><pre id="predatorResearchResult" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>';host.appendChild(box);
+ box.querySelector('button').onclick=async()=>{const out=box.querySelector('pre');try{const f=box.querySelector('input').files[0];if(!f)throw Error('Select a CSV first.');if(f.size>5000000)throw Error('CSV exceeds 5 MB.');const r=predatorResearchReplay(await f.text());out.textContent='Evaluated: '+r.evaluated+' ticker-sessions | Holdout starts '+r.split+'\n'+r.rows.map(x=>x.name+'\nSignals: '+x.signals+'/'+x.eligible+' | 5d: '+x.mean5+' | 10d: '+x.mean10+' | 20d: '+x.mean20+' | Positive 20d: '+x.positive20+' | Mean worst 20d: '+x.adverse20).join('\n\n')+'\n\nBaseline blockers: '+JSON.stringify(r.blockers,null,2);}catch(e){out.textContent=e.message;}};
+}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',predatorResearchMount);else predatorResearchMount();
+
 </script>
 </body>
 </html>
