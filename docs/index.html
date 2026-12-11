@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-    <title>Signal Predator AI v50.15 Three-Tab Dashboard</title>
+    <title>Signal Predator AI v50.18 Three-Tab Dashboard</title>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -293,7 +293,7 @@ body.advanced-on .scan-support{display:block}
 <div class="container">
   <div class="title">Signal Predator AI</div>
     <div class="subtitle">Daily-close signals • Monthly calls and puts</div>
-    <div class="metric muted" id="predatorBuildMarker">Build: v50.15 • Application Integrity • 60-day theoretical premium, historical volatility, zero rates/dividends; not broker quotes. Setup scores are heuristic, not probabilities; approval depends on gates.</div>
+    <div class="metric muted" id="predatorBuildMarker">Build: v50.18 • Application Integrity • 60-day theoretical premium, historical volatility, zero rates/dividends; not broker quotes. Setup scores are heuristic, not probabilities; approval depends on gates.</div>
 
   <div class="card">
     <div class="section-title">Predator Console</div>
@@ -534,6 +534,8 @@ body.advanced-on .scan-support{display:block}
     <input id="posEntryPremium" placeholder="Premium Paid / Credit Received">
     <div class="field-label">Expiration Date</div>
     <input id="posExpiration" type="date">
+    <div class="field-label">Actual purchase date and time (local time, required to link BUY thesis)</div>
+    <input id="posPurchaseTime" type="datetime-local">
     <button onclick="safeAction('Save Position', addPosition)">Save Position</button>
     <div id="positionsContainer" style="margin-top:14px;"></div>
     <div id="journalSummary" style="margin-top:14px;"></div>
@@ -621,7 +623,7 @@ function normalizeTicker(ticker){
 }
 
 // v47.9 - Separate candidate universes and read-only calibration research.
-      const PREDATOR_BUILD_ID = "v50.15";
+      const PREDATOR_BUILD_ID = "v50.18";
 const PREDATOR_BUY_UNIVERSE = Object.freeze(["SPY","QQQ","IWM","NVDA","AMD","AAPL","AMZN","META","MSFT","TSLA","INTC","BAC","XLF","SOFI","HOOD","MARA","HIMS","RIVN","U","CCL","AAL","PFE","F","ARKK","SMH"]);
 const PREDATOR_UNIVERSE_BATCH_SIZE = 15;
 const PREDATOR_BUY_BATCH_KEY = "signal_predator_buy_batch_v47_9";
@@ -1576,7 +1578,7 @@ async function saveManualContractQuote(index){
   await analyzeJournalPosition14(index);
 
 }
-// v50.15: Journal guidance uses the same authority as the portfolio scan.
+// v50.18: Journal guidance uses the same authority as the portfolio scan.
 const journalPending14=new Set();
 const journalRetry15=new Map();
 const JOURNAL_RETRY_KEY15='predator_journal_retry_v5015';
@@ -1642,8 +1644,8 @@ function renderPositions(){
       <button class="small-btn secondary" onclick="safeAction('Update position quote',()=>saveManualContractQuote(${index}))">Update Quote &amp; Analyze Position</button>
       <div class="metric">Entry premium: ${Number(p.entryPremium)>0?'$'+Number(p.entryPremium).toFixed(2):'Not recorded'}</div>
       <div id="journalPosition14_${index}" data-journal-position="${escapeHtml(positionIdentityV492(p))}">${journalPositionMarkup14(p)}</div>`:''}
-      <div class="metric"><b>Entry Thesis:</b> ${p.entryThesisLinked ? "<span class='green'>LINKED TO PREDATOR BUY</span>" : "<span class='yellow'>NOT LINKED</span>"}</div>
-      ${!p.entryThesisLinked && findRecentApprovedBuyAnalysis(p.ticker,72) ? `<button class="small-btn" style="margin-top:8px;" onclick="relinkPositionToRecentBuyThesis('${p.ticker}')">Link Recent Predator BUY Thesis</button>` : ""}
+      <div class="metric"><b>Entry Thesis:</b> ${validEntryThesis16(getPositionThesisSnapshot(p.ticker,p),p) ? "<span class='green'>LINKED TO PREDATOR BUY</span> · Stop $"+getPositionThesisSnapshot(p.ticker,p).trend51.stop.toFixed(2) : "<span class='yellow'>NOT LINKED</span>"}</div>
+      ${!validEntryThesis16(p.entryThesis,p) && ["CALL","PUT"].includes(p.type) ? `<button class="small-btn" style="margin-top:8px;" onclick="relinkPositionToRecentBuyThesis(${index})">Recover Original Predator BUY Thesis</button>` : ""}
       <div class="row" style="margin-top:10px;">
         <button class="small-btn" onclick="closeSavedPosition(${index}, 'WIN')">Mark Win</button>
         <button class="small-btn danger" onclick="closeSavedPosition(${index}, 'LOSS')">Mark Loss</button>
@@ -1662,9 +1664,12 @@ function addPosition(){
   const entryPremium = parseFloat(document.getElementById("posEntryPremium").value || "0");
   const expiration = document.getElementById("posExpiration").value;
   if(!ticker || Number.isNaN(strike) || Number.isNaN(breakeven)){ alert("Enter ticker, strike, and breakeven."); return; }
-  const newPosition={ticker,type,strike,breakeven,entryPremium,expiration,entryDate:new Date().toISOString(),entrySignal:'MANUAL SAVE',entryTTT:null,entryDTE:getDTE(expiration),notes:''};
-  const recentBuy=findRecentApprovedBuyAnalysis(ticker,72);
-  if(recentBuy){
+  const purchaseRaw=document.getElementById("posPurchaseTime").value;
+  const purchaseMs=Date.parse(purchaseRaw);
+  if(purchaseRaw && (!Number.isFinite(purchaseMs)||purchaseMs>Date.now())){alert("Enter a valid purchase time that is not in the future.");return;}
+  const newPosition={ticker,type,strike,breakeven,entryPremium,expiration,purchaseTime:purchaseRaw?new Date(purchaseMs).toISOString():null,entryDate:new Date().toISOString(),entrySignal:'MANUAL SAVE',entryTTT:null,entryDTE:getDTE(expiration),notes:''};
+  const recentBuy=findRecentApprovedBuyAnalysis(ticker,72,newPosition);
+  if(recentBuy && confirm("Was this your actual entry approval? "+recentBuy.capturedAt+" / "+recentBuy.direction+" / stop "+recentBuy.analysisData.math50.invalidation)){
     newPosition.entrySignal="PREDATOR BUY";
     newPosition.entryAnalysisCapturedAt=recentBuy.capturedAt;
     newPosition.entryUnderlying=safeNum(recentBuy.price,0);
@@ -1674,16 +1679,17 @@ function addPosition(){
       newPosition.entryThesisSource=linked.entryThesisSource;
     }
   }
+  const rows=[...savedPositions,newPosition];
+  if(!verifiedWrite17("ai_options_positions",rows)){alert("Position not saved. Existing positions are unchanged.");return;}
   savedPositions.push(newPosition);
-  setStore("ai_options_positions", savedPositions);
   invalidatePositionScanCacheV492();
   renderPositions();
-  if(recentBuy && newPosition.entryThesisLinked){
+  if(newPosition.entryThesisLinked && validEntryThesis16(getStore("ai_options_positions",[]).find(p=>positionIdentityV492(p)===positionIdentityV492(newPosition))?.entryThesis,newPosition)){
     alert(`${ticker} saved with its original Predator BUY thesis linked. Future position scans will compare against that entry thesis.`);
   }else{
-    alert(`${ticker} saved, but no recent Predator BUY thesis was found. Predator will NOT invent an entry thesis. Use management-baseline mode only for a true legacy position.`);
+    alert(`${ticker} saved, but no recent Predator BUY thesis was found. Predator will NOT invent an entry thesis. Recover the original approval from the Trade Journal if available.`);
   }
-  ["posTicker","posStrike","posBreakeven","posEntryPremium","posExpiration"].forEach(id=>document.getElementById(id).value="");
+  ["posTicker","posStrike","posBreakeven","posEntryPremium","posExpiration","posPurchaseTime"].forEach(id=>document.getElementById(id).value="");
   renderRiskControlSummary();
 }
 function removePosition(index){
@@ -3111,7 +3117,7 @@ function predatorPositionRule51(t, type, dte, baseline, pnl, contracts){
  return out('HOLD','Recorded invalidation intact and no confirmed trend reversal. Fresh entry approval is not required.');
 }
 function predatorPositionAuthority51(ticker,a,position,context={}){
- const snap=getPositionThesisSnapshot(ticker,position); const baseline=snap?.trend51||null;
+ const snap=getPositionThesisSnapshot(ticker,position); const baseline=validEntryThesis16(snap,position)?snap.trend51:null;
  const q=predatorVerifiedQuote(position),entry=Number(position.entryPremium),pnl=q&&entry>0?(q.bid-entry)/entry*100:null;
  const t=a?.positionTrend51; const fresh=!!t&&predatorCandleStatus(ticker).current;
  const r=predatorPositionRule51(fresh&&context.mode!=='CACHE'?t:null,position.type,getDTE(position.expiration),baseline,pnl,Number(position.contracts)||1);
@@ -4412,116 +4418,17 @@ function getPositionThesisStore(){
   return store && typeof store === "object" ? store : {};
 }
 
-function savePositionThesisSnapshot(ticker, a, position={}){
-  try{
-    const symbol = normalizeTicker(ticker);
-    if(!symbol) return null;
-
-    a = ensureEngineDefaults(a);
-    const d = getSimplePredatorDecision(a);
-    const swing = d.swingValidation || getSwingValidationEngine(a);
-
-    const resolved = resolveThesisPositionV4913(symbol, position);
-    const contractKey = thesisContractKeyV4913(resolved);
-    if(!contractKey) return null;
-    const store = getPositionThesisStore();
-    const existing = store[contractKey] || {};
-    const now = new Date().toISOString();
-
-    const thesisScore = safeNum(
-      a.thesisIntegrity?.score,
-      safeNum(a.alignmentScore?.score, safeNum(d.confidence, 0))
-    );
-    const conviction = safeNum(getPredatorConvictionEngine(a)?.conviction, 0);
-    const timing = safeNum(a.timeTarget?.probability, 0);
-    const price = safeNum(a.price, 0);
-
-    const snapshot = {
-      ticker:symbol,
-      createdAt:existing.createdAt || now,
-      updatedAt:now,
-      baselineProvenance:
-        existing.baselineProvenance ||
-        position._baselineProvenance ||
-        "ENTRY_SNAPSHOT",
-      direction:position.direction || existing.direction || d.direction || "N/A",
-      status:"OPEN",
-      entryUnderlying:safeNum(position.entryUnderlying, safeNum(existing.entryUnderlying, price)),
-      optionEntryPrice:safeNum(position.optionEntryPrice, safeNum(existing.optionEntryPrice, 0)),
-      optionCurrentPrice:safeNum(position.optionCurrentPrice, safeNum(existing.optionCurrentPrice, 0)),
-      contracts:Math.max(1, Math.floor(safeNum(position.contracts, safeNum(existing.contracts, 1)))),
-      originalDecision:existing.originalDecision || d.decision,
-      originalConfidence:safeNum(existing.originalConfidence, safeNum(d.confidence, 0)),
-      originalThesisScore:safeNum(existing.originalThesisScore, thesisScore),
-      originalConviction:safeNum(existing.originalConviction, conviction),
-      originalTiming:safeNum(existing.originalTiming, timing),
-      originalPrice:safeNum(existing.originalPrice, price),
-      originalInvalidation:existing.originalInvalidation || swing.invalidation || d.invalidation || "N/A",
-      originalTrigger:existing.originalTrigger || swing.trigger || "N/A",
-      originalMonthlyThesis:existing.originalMonthlyThesis || swing.monthlyThesis || "N/A",
-      originalEntryMode:existing.originalEntryMode || swing.entryMode || d.entryStatus || "N/A",
-            originalAlignment:safeNum(existing.originalAlignment, safeNum(a.alignmentScore?.score, 0)),
-      originalMomentum:safeNum(existing.originalMomentum, safeNum(a.momentumScore?.score, safeNum(a.momentumStrength, 0))),
-      originalTrend:safeNum(existing.originalTrend, safeNum(a.trendScore?.score, safeNum(a.trendAlignment?.score, safeNum(a.alignmentScore?.score, 0)))),
-      originalMarket:safeNum(existing.originalMarket, safeNum(a.marketConditionScore?.score, safeNum(a.marketRegimeScore, 0))),
-originalStructureValid:
-        typeof existing.originalStructureValid === "boolean"
-          ? existing.originalStructureValid
-          : !!swing.structureValid,
-      latestThesisScore:thesisScore,
-      latestConviction:conviction,
-      latestTiming:timing,
-      latestPrice:price,
-      latestInvalidation:swing.invalidation || d.invalidation || "N/A",
-      latestTrigger:swing.trigger || "N/A",
-      latestAlignment:safeNum(a.alignmentScore?.score, 0),
-      latestMomentum:safeNum(a.momentumScore?.score, safeNum(a.momentumStrength, 0)),
-      latestTrend:safeNum(a.trendScore?.score, safeNum(a.trendAlignment?.score, safeNum(a.alignmentScore?.score, 0))),
-      latestMarket:safeNum(a.marketConditionScore?.score, safeNum(a.marketRegimeScore, 0)),
-      latestStructureValid:!!swing.structureValid,
-      latestMonthlyThesis:swing.monthlyThesis || "N/A",
-      latestDecision:d.decision
-    };
-
-    snapshot.trend51=existing.trend51||null;
-    if(!snapshot.trend51 && position._baselineProvenance==='ENTRY_THESIS' && a.math50?.blocker==='NONE' && a.math50.confirmed && a.math50.direction==='BUY '+resolved.type){
-      const m=a.math50, sign=resolved.type==='CALL'?1:-1;
-      if(Number.isFinite(m.invalidation)&&m.invalidation>0&&Number.isFinite(m.reward)&&m.reward>0&&price>0)snapshot.trend51={stop:m.invalidation,target:price*(1+sign*m.reward),model:m.model,entryPrice:price};
-    }
-    snapshot.contractIdentity = contractKey;
-    store[contractKey] = snapshot;
-    setStore(PREDATOR_POSITION_THESIS_KEY, store);
-    return snapshot;
-  }catch(e){
-    console.warn("Could not save persistent thesis snapshot:", e);
-    return null;
-  }
-}
-
 function getPositionThesisSnapshot(ticker, position={}){
   try{
     const resolved=resolveThesisPositionV4913(ticker,position);
     const key=thesisContractKeyV4913(resolved);
     if(!key)return null;
+    const embedded=resolved.entryThesis;
+    if(validEntryThesis16(embedded,resolved))return embedded;
     const snapshot=getPositionThesisStore()[key];
-    return snapshot?.contractIdentity===key ? snapshot : null;
+    return validEntryThesis16(snapshot,resolved) ? snapshot : null;
   }catch(e){return null;}
 }
-function clearPositionThesisSnapshot(ticker, position={}){
-  const resolved=resolveThesisPositionV4913(ticker,position);
-  const key=thesisContractKeyV4913(resolved);
-  if(!key)return false;
-  try{
-    const store=getPositionThesisStore();
-    delete store[key];
-    setStore(PREDATOR_POSITION_THESIS_KEY,store);
-    return !Object.prototype.hasOwnProperty.call(getPositionThesisStore(),key);
-  }catch(e){console.error('clearPositionThesisSnapshot failed',e);return false;}
-}
-function removePositionThesisSnapshot(ticker,position={}){
-  return clearPositionThesisSnapshot(ticker,position);
-}
-
 function getPositionCommandAuthority(ticker, a, position={}, scanContext={}){
   if(["CALL","PUT"].includes(position.type))return predatorPositionAuthority51(ticker,a,position,scanContext);
   const p = getPersistentPositionRead(ticker, a, position, scanContext);
@@ -4742,81 +4649,30 @@ function evaluateExitSafetyLock(ticker,thesis,current,structuralInvalidationHit,
 }
 
 
-function relinkPositionToRecentBuyThesis(ticker){
-  try{
-    const symbol=normalizeTicker(ticker);
-    const matches=savedPositions.filter(p=>normalizeTicker(p.ticker)===symbol);
-    if(matches.length!==1){alert("Choose one exact saved contract before linking an archived BUY thesis.");return;}
-    const saved=matches[0];
-    const buy=findRecentApprovedBuyAnalysis(symbol,72);
-    if(!buy){
-      alert("No archived Predator BUY for "+symbol+" was found in the last 72 hours. Do not fabricate an entry thesis.");
-      return;
-    }
-    const linked=attachEntryThesisFromBuy(saved,buy);
-    if(!linked){alert("Predator could not safely link the archived BUY thesis.");return;}
-    saved.entrySignal="PREDATOR BUY";
-    saved.entryThesisLinked=true;
-    saved.entryAnalysisCapturedAt=buy.capturedAt;
-    saved.entryUnderlying=safeNum(buy.price,0);
-    setStore("ai_options_positions",savedPositions);
-    alert(symbol+" is now linked to its archived Predator BUY thesis from "+new Date(buy.capturedAt).toLocaleString()+".");
-    livePositionScan();
-  }catch(err){alert("Could not link BUY thesis: "+(err?.message||err));}
+function relinkPositionToRecentBuyThesis(index){
+ const saved=savedPositions[index]; if(!saved)return;
+ const existing=getPositionThesisSnapshot(saved.ticker,saved);
+ const next={...saved};
+ if(!validEntryThesis16(existing,saved)&&!next.purchaseTime&&!next.entryAnalysisCapturedAt){
+   const raw=prompt('Enter actual purchase date and local time (YYYY-MM-DDTHH:MM), from your broker history. Cancel if unknown.');
+   if(!raw)return;
+   const ms=Date.parse(raw);
+   if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(raw)||!Number.isFinite(ms)||ms>Date.parse(saved.entryDate)){alert('Invalid purchase time. Existing position unchanged.');return;}
+   next.purchaseTime=new Date(ms).toISOString();
+ }
+ const buy=findRecentApprovedBuyAnalysis(saved.ticker,72,next);
+ if(!validEntryThesis16(existing,saved)&&!buy){alert('No verified original approval found. Position unchanged.');return;}
+ if(!validEntryThesis16(existing,saved)&&(!confirm('Confirm this archived BUY was your actual entry approval: '+buy.capturedAt+' / '+buy.direction+' / stop '+buy.analysisData.math50.invalidation))){return;}
+ const linked=attachEntryThesisFromBuy(next,buy);
+ if(!linked){alert('No verified original entry thesis available.');return;}
+ next.entryThesisLinked=true;next.entrySignal='PREDATOR BUY';next.entryAnalysisCapturedAt=linked.entryThesisCapturedAt;next.entryUnderlying=linked.trend51.entryPrice;
+ const rows=savedPositions.slice();rows[index]=next;if(!verifiedWrite17('ai_options_positions',rows)){alert('Thesis not saved. Existing position unchanged.');return;}
+ if(!validEntryThesis16(getStore('ai_options_positions',[]).find(p=>positionIdentityV492(p)===positionIdentityV492(next))?.entryThesis,next)){alert('Thesis storage could not be verified.');return;}
+ savedPositions[index]=next;invalidatePositionScanCacheV492();renderPositions();
 }
 
 function establishLegacyManagementBaseline(ticker){
-  try{
-    const symbol = normalizeTicker(ticker);
-    if(!symbol){ alert("Could not identify this saved position."); return; }
-    const matches = (savedPositions || []).filter(p => normalizeTicker(p?.ticker) === symbol);
-    if(matches.length!==1){ alert("Select one exact saved contract before establishing a baseline. Multiple or missing contracts cannot be matched safely."); return; }
-    const saved=matches[0];
-
-    const existing = getPositionThesisSnapshot(symbol,saved);
-    if(existing?.baselineProvenance === "MANAGEMENT_BASELINE"){
-      alert("A verified management baseline already exists for " + symbol + ". Predator will keep the existing baseline instead of replacing it.");
-      return;
-    }
-
-    const cache = getStore("ai_options_last_scan_cache", null);
-    const row = cache?.results?.find(r => r?.positionIdentity===positionIdentityV492(saved) && r?._analysisData);
-    if(!row || !row._analysisData){
-      alert("Run LIVE POSITION SCAN first. Predator needs a fresh position analysis before it can establish a management baseline.");
-      return;
-    }
-
-    const cleared = clearPositionThesisSnapshot(symbol,saved);
-    if(!cleared){
-      alert("Predator could not safely clear the old reconstructed thesis snapshot. No management baseline was created.");
-      return;
-    }
-
-    const snapshot = savePositionThesisSnapshot(symbol, row._analysisData, {
-      ...saved,
-      _baselineProvenance:"MANAGEMENT_BASELINE"
-    });
-    if(snapshot){
-      const store=getPositionThesisStore();
-      const audit=buildBaselineAuditSnapshot(row._analysisData);
-      const key=thesisContractKeyV4913(saved);
-      store[key]={...store[key],managementBaselineAudit:audit,baselineFailureIds:[...(audit.failureIds||[])],baselineEvidencePoints:safeNum(audit.evidencePoints,0),baselinePrice:safeNum(audit.price,0),baselineCapturedAt:audit.capturedAt};
-      setStore(PREDATOR_POSITION_THESIS_KEY,store);
-      clearExitConfirmation(symbol,saved);
-    }
-
-    const verify = getPositionThesisSnapshot(symbol,saved);
-    if(!snapshot || !verify || verify.baselineProvenance !== "MANAGEMENT_BASELINE"){
-      clearPositionThesisSnapshot(symbol,saved);
-      alert("Predator could not verify the management baseline save. The EXIT gate remains protected. Please run Live Position Scan and try again.");
-      return;
-    }
-
-    alert("Management baseline established for " + symbol + ". Predator will use this verified snapshot for FUTURE position-management comparisons. Your original entry thesis remains labeled NOT RECORDED.");
-    quickRecheckPositions();
-  }catch(err){
-    alert("Could not establish management baseline: " + (err?.message || err));
-  }
+  alert("Legacy baseline creation is disabled to protect original entry information. Recover a genuine archived BUY thesis instead; missing information remains WATCH / VERIFY subject to independent risk rules.");
 }
 
 
@@ -4885,12 +4741,6 @@ function getPersistentPositionRead(ticker, a, position={}, scanContext={}){
   let thesis = getPositionThesisSnapshot(ticker, position);
   const hadExistingThesis = !!thesis;
 
-  if(!thesis){
-    thesis = savePositionThesisSnapshot(ticker, a, {
-      ...position,
-      _baselineProvenance:"RECONSTRUCTED_AT_FIRST_POSITION_SCAN"
-    });
-  }
 
   // v47.7.4 baseline integrity:
   // Older positions that did not save an entry-time Predator thesis must not
@@ -5168,7 +5018,7 @@ function getPersistentPositionRead(ticker, a, position={}, scanContext={}){
     color = "yellow";
     urgency = "MEDIUM";
     reason = "Current conditions are weak, but the original entry-time thesis was not recorded. Predator will not treat a reconstructed snapshot as the original thesis.";
-    checkpoint = "Do not use a reconstructed baseline as an EXIT authority. Establish a management baseline if you want Predator to track this legacy position from today forward.";
+    checkpoint = "Do not use a reconstructed baseline as an EXIT authority. Recover the genuine original approval from the Trade Journal if available.";
 
   }else if(independentFailures >= 2 || evidencePoints >= 4){
     command = "REDUCE";
@@ -5219,11 +5069,7 @@ function getPersistentPositionRead(ticker, a, position={}, scanContext={}){
     latestDecision:d.decision
   };
 
-  try{
-    const store = getPositionThesisStore();
-    store[normalizeTicker(ticker)] = refreshed;
-    setStore(PREDATOR_POSITION_THESIS_KEY, store);
-  }catch(e){}
+  // Current scan metrics are transient; never write them into entry storage.
 
   return {
     thesis:refreshed,
@@ -5729,35 +5575,7 @@ function readManualContractInputs(){
 }
 
 function saveCurrentAnalysisAsPositionThesis(){
-  const last = getLastAnalysis();
-  if(!last?.analysisData || !last?.ticker){
-    alert("Run Predator Analysis first.");
-    return;
-  }
-
-  const a = ensureEngineDefaults(last.analysisData);
-  const ticker = normalizeTicker(last.ticker);
-  const d = getSimplePredatorDecision(a);
-
-  const entryUnderlying = safeNum(document.getElementById("positionEntryUnderlying")?.value, safeNum(a.price, 0));
-  const optionEntryPrice = safeNum(document.getElementById("positionOptionEntry")?.value, 0);
-  const optionCurrentPrice = safeNum(document.getElementById("positionOptionCurrent")?.value, 0);
-  const contracts = Math.max(1, Math.floor(safeNum(document.getElementById("positionContracts")?.value, 1)));
-
-  const exactPosition=resolveThesisPositionV4913(ticker,null);
-  if(!exactPosition){alert('Save and identify one exact contract first. Cannot attach a thesis to a ticker alone.');return;}
-  savePositionThesisSnapshot(ticker, a, {
-    ...exactPosition,
-    ticker,
-    direction:d.direction,
-    entryUnderlying,
-    optionEntryPrice,
-    optionCurrentPrice,
-    contracts,
-    _baselineProvenance:"MANUAL_ENTRY_SNAPSHOT"
-  });
-
-  alert(`${ticker} persistent thesis saved.`);
+  alert("Use the Trade Journal to recover the original BUY approval for an exact contract. Current analysis cannot replace an entry thesis.");
 }
 
 function gradeCurrentContract(){
@@ -7382,8 +7200,7 @@ function renderPositionCards(results){
               ? `<div class="metric"><b>Entry Thesis:</b> NOT RECORDED</div>
                  <div class="metric"><b>Reconstructed Baseline:</b> ${safeCmd.originalThesisScore}/100</div>
                  <div class="metric muted">This reconstructed score is not treated as your original entry thesis.</div>
-                 <button class="secondary-btn" onclick="establishLegacyManagementBaseline('${escapeHtml(r.ticker)}')">ESTABLISH MANAGEMENT BASELINE</button>
-                 <div class="metric muted">One-time onboarding: once verified, Predator will not silently replace this management baseline.</div>`
+                 <div class="metric muted">Recover the original approval in the Trade Journal if available.</div>`
               : safeCmd.baselineDisplayType === "MANAGEMENT"
                 ? `<div class="metric"><b>Entry Thesis:</b> NOT RECORDED</div>
                    <div class="metric"><b>${safeCmd.entryThesisRecorded ? "Entry Thesis" : "Management Baseline"}:</b> ${safeCmd.originalThesisScore}/100</div>
@@ -8052,51 +7869,37 @@ function archiveApprovedBuyAnalysis(ticker, analysisData, source="Predator Analy
     return item;
   }catch(e){console.warn("BUY archive skipped:",e);return null;}
 }
-function findRecentApprovedBuyAnalysis(ticker, maxAgeHours=72){
-  const symbol=normalizeTicker(ticker);
-  const rows=getBuyAnalysisArchive()[symbol]||[];
-  const maxAge=maxAgeHours*60*60*1000;
-  return rows.find(x=>{
-    const age=Date.now()-new Date(x?.capturedAt||0).getTime();
-    return x?.decision==="BUY"&&x?.analysisData&&Number.isFinite(age)&&age>=0&&age<=maxAge;
-  })||null;
+function verifiedWrite17(key,value){
+ try{const raw=JSON.stringify(value);localStorage.setItem(key,raw);return localStorage.getItem(key)===raw;}catch(e){return false;}
 }
-function attachEntryThesisFromBuy(position,buy){
-  if(!position||!buy?.analysisData) return null;
-  const symbol=normalizeTicker(position.ticker);
-  const cleared=clearPositionThesisSnapshot(symbol,position);
-  if(!cleared) return null;
-  const snapshot=savePositionThesisSnapshot(symbol,buy.analysisData,{
-    ...position,
-    entryUnderlying:safeNum(buy.price,safeNum(position.entryUnderlying,0)),
-    _baselineProvenance:"ENTRY_THESIS"
-  });
-  if(!snapshot) return null;
+function validEntryThesis16(s,p){
+ const b=s?.trend51, sign=p?.type==='CALL'?1:p?.type==='PUT'?-1:0;
+ return !!(sign && s?.contractIdentity===thesisContractKeyV4913(p) && s.baselineProvenance==='ENTRY_THESIS' && s.entryDirection==='BUY '+p.type && Number.isFinite(b?.entryPrice)&&b.entryPrice>0&&Number.isFinite(b.stop)&&b.stop>0&&Number.isFinite(b.target)&&b.target>0&&sign*(b.entryPrice-b.stop)>0&&sign*(b.target-b.entryPrice)>0&&Number.isFinite(Date.parse(s.entryThesisCapturedAt))&&Date.parse(s.entryThesisCapturedAt)<=Date.parse(p.purchaseTime||p.entryDate));
+}
+function buyBaseline16(p,buy){
+ const m=buy?.analysisData?.math50, price=Number(buy?.price), sign=p?.type==='CALL'?1:p?.type==='PUT'?-1:0;
+ const captured=Date.parse(buy?.capturedAt), entry=Date.parse(p?.purchaseTime||(p?.entryAnalysisCapturedAt===buy?.capturedAt?p?.entryDate:null));
+ if(!sign||normalizeTicker(buy?.ticker)!==normalizeTicker(p.ticker)||buy.decision!=='BUY'||buy.direction!=='BUY '+p.type||m?.direction!==buy.direction||m.blocker!=='NONE'||!m.confirmed||!Number.isFinite(captured)||!Number.isFinite(entry)||captured>entry||entry-captured>72*3600000||!Number.isFinite(price)||price<=0||!Number.isFinite(m.invalidation)||m.invalidation<=0||sign*(price-m.invalidation)<=0||!Number.isFinite(m.reward)||m.reward<=0)return null;
+ const target=price*(1+sign*m.reward); if(!Number.isFinite(target)||target<=0)return null;
+ return {stop:m.invalidation,target,model:m.model,entryPrice:price};
+}
+function findRecentApprovedBuyAnalysis(ticker,maxAgeHours=72,position){
+ if(!position)return null;
+ const rows=getBuyAnalysisArchive()[normalizeTicker(ticker)]||[];
+ const candidates=rows.filter(x=>buyBaseline16(position,x)&&Date.parse(position.purchaseTime||(position.entryAnalysisCapturedAt===x.capturedAt?position.entryDate:null))-Date.parse(x.capturedAt)<=maxAgeHours*3600000);
+ if(position.entryAnalysisCapturedAt)return candidates.find(x=>x.capturedAt===position.entryAnalysisCapturedAt)||null;
+ return candidates[0]||null;
+}
 
-  const store=getPositionThesisStore();
-  const audit=buy.audit||buildBaselineAuditSnapshot(buy.analysisData);
-  const key=thesisContractKeyV4913(position);
-  if(!key)return null;
-  store[key]={
-    ...store[key],
-    baselineProvenance:"ENTRY_THESIS",
-    entryThesisRecorded:true,
-    entryThesisCapturedAt:buy.capturedAt,
-    entryThesisSource:buy.source||"Predator BUY",
-    entryDecision:"BUY",
-    entryDirection:buy.direction||"N/A",
-    entryConfidence:safeNum(buy.confidence,0),
-    entryExpirationGuidance:buy.expiration||"N/A",
-    entryInvalidation:buy.invalidation,
-    managementBaselineAudit:audit,
-    baselineFailureIds:[...(audit.failureIds||[])],
-    baselineEvidencePoints:safeNum(audit.evidencePoints,0),
-    baselinePrice:safeNum(buy.price,0),
-    baselineCapturedAt:buy.capturedAt
-  };
-  setStore(PREDATOR_POSITION_THESIS_KEY,store);
-  clearExitConfirmation(symbol,position);
-  return store[key];
+function attachEntryThesisFromBuy(position,buy){
+ const existing=getPositionThesisSnapshot(position.ticker,position);
+ if(validEntryThesis16(existing,position)){position.entryThesis=existing;return existing;}
+ const baseline=buyBaseline16(position,buy), key=thesisContractKeyV4913(position);
+ if(!baseline||!key)return null;
+ const snapshot={contractIdentity:key,ticker:normalizeTicker(position.ticker),baselineProvenance:'ENTRY_THESIS',entryThesisRecorded:true,entryThesisCapturedAt:buy.capturedAt,entryThesisSource:buy.source||'Predator BUY',entryDecision:'BUY',entryDirection:buy.direction,entryInvalidation:baseline.stop,originalInvalidation:baseline.stop,originalPrice:baseline.entryPrice,trend51:baseline};
+ if(!validEntryThesis16(snapshot,position))return null;
+ position.entryThesis=snapshot;
+ return snapshot;
 }
 
 function saveLastAnalysis(ticker, analysisHtml, compactHtml, analysisData){
@@ -8485,7 +8288,7 @@ function positionPortfolioFingerprintV492(positions){
   })));
 }
 function positionCacheValidV492(cache,positions){
-  if(!cache || cache.build!=="v50.15" || !Array.isArray(cache.results) || !Array.isArray(positions))return false;
+  if(!cache || cache.build!=="v50.18" || !Array.isArray(cache.results) || !Array.isArray(positions))return false;
   if(cache.portfolioFingerprint !== positionPortfolioFingerprintV492(positions))return false;
   if(cache.results.length !== positions.length)return false;
   return cache.results.every((r,i)=>r && r.positionIdentity===positionIdentityV492(positions[i]));
@@ -8501,7 +8304,7 @@ async function scanMyPositions(){
   let results = [];
   const liveScanId = makeLivePositionScanId();
   const liveScanContext = {scanId:liveScanId,mode:"LIVE"};
-  let cache = { build:"v50.15", scannedAt: new Date().toISOString(), scanId:liveScanId, portfolioFingerprint:positionPortfolioFingerprintV492(savedPositions), results: [] };
+  let cache = { build:"v50.18", scannedAt: new Date().toISOString(), scanId:liveScanId, portfolioFingerprint:positionPortfolioFingerprintV492(savedPositions), results: [] };
 
   for(let i=0; i<savedPositions.length; i++){
     const p = savedPositions[i], ticker = normalizeTicker(p.ticker);
