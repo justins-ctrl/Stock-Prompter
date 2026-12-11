@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-    <title>Signal Predator AI v50.13 Three-Tab Dashboard</title>
+    <title>Signal Predator AI v50.15 Three-Tab Dashboard</title>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -293,7 +293,7 @@ body.advanced-on .scan-support{display:block}
 <div class="container">
   <div class="title">Signal Predator AI</div>
     <div class="subtitle">Daily-close signals • Monthly calls and puts</div>
-    <div class="metric muted" id="predatorBuildMarker">Build: v50.13 • Application Integrity • 60-day theoretical premium, historical volatility, zero rates/dividends; not broker quotes. Setup scores are heuristic, not probabilities; approval depends on gates.</div>
+    <div class="metric muted" id="predatorBuildMarker">Build: v50.15 • Application Integrity • 60-day theoretical premium, historical volatility, zero rates/dividends; not broker quotes. Setup scores are heuristic, not probabilities; approval depends on gates.</div>
 
   <div class="card">
     <div class="section-title">Predator Console</div>
@@ -621,7 +621,7 @@ function normalizeTicker(ticker){
 }
 
 // v47.9 - Separate candidate universes and read-only calibration research.
-      const PREDATOR_BUILD_ID = "v50.13";
+      const PREDATOR_BUILD_ID = "v50.15";
 const PREDATOR_BUY_UNIVERSE = Object.freeze(["SPY","QQQ","IWM","NVDA","AMD","AAPL","AMZN","META","MSFT","TSLA","INTC","BAC","XLF","SOFI","HOOD","MARA","HIMS","RIVN","U","CCL","AAL","PFE","F","ARKK","SMH"]);
 const PREDATOR_UNIVERSE_BATCH_SIZE = 15;
 const PREDATOR_BUY_BATCH_KEY = "signal_predator_buy_batch_v47_9";
@@ -1563,7 +1563,7 @@ function predatorVerifiedQuote(p){
   if(!q || !Number.isFinite(q.bid) || !Number.isFinite(q.ask) || q.bid<=0 || q.ask<q.bid || !Number.isFinite(q.checkedAt) || Date.now()-q.checkedAt>PREDATOR_QUOTE_MAX_AGE_MS || q.checkedAt>Date.now()+60000)return null;
   return q;
 }
-function saveManualContractQuote(index){
+async function saveManualContractQuote(index){
   const p=savedPositions[index]; if(!p)return;
   const bidText=document.getElementById('predatorBid'+index)?.value?.trim();
   const askText=document.getElementById('predatorAsk'+index)?.value?.trim();
@@ -1571,9 +1571,58 @@ function saveManualContractQuote(index){
   const confirmed=document.getElementById('predatorQuoteConfirmed'+index)?.checked;
   if(!bidText||!askText||!Number.isFinite(bid)||!Number.isFinite(ask)||bid<=0||ask<bid||!confirmed){alert('Enter valid Robinhood bid and ask (ask must be at least bid) and confirm the contract details.');return;}
   const store=predatorQuoteStore();store[predatorQuoteKey(p)]={bid,ask,checkedAt:Date.now()};
-  localStorage.setItem('predator_manual_contract_quotes_v498',JSON.stringify(store));
+  try{localStorage.setItem('predator_manual_contract_quotes_v498',JSON.stringify(store));}catch(e){alert('Quote could not be saved. Check browser storage.');return;}
   invalidatePositionScanCacheV492();renderPositions();
-  alert('Contract quote recorded locally. Run a fresh Live Position Scan. Quote expires after 15 minutes.');
+  await analyzeJournalPosition14(index);
+
+}
+// v50.15: Journal guidance uses the same authority as the portfolio scan.
+const journalPending14=new Set();
+const journalRetry15=new Map();
+const JOURNAL_RETRY_KEY15='predator_journal_retry_v5015';
+const JOURNAL_RETRY_MS15=5*60*1000;
+function journalCachedAnalysis15(ticker){
+ const item=getDailyHistoryCache()[normalizeTicker(ticker)];
+ const status=predatorCandleStatus(ticker);
+ if(!item||!status.current||item.candleDate!==status.candleDate||!Array.isArray(item.closes))return null;
+ const age=Date.now()-Date.parse(item.savedAt);
+ if(!Number.isFinite(age)||age<0||age>PREDATOR_HISTORY_CACHE_HARD_MAX_AGE_MS)return null;
+ const closes=item.closes.slice(0,60);
+ if(!closes.every(x=>Number.isFinite(x)&&x>0))return null;
+ const trend=predatorPositionTrend51(closes);
+ return trend&&Object.values(trend).every(Number.isFinite)?{positionTrend51:trend}:null;
+}
+function journalReturn15(p,q){
+ const entry=Number(p.entryPremium), count=Number(p.contracts);
+ if(!q||!Number.isFinite(entry)||entry<=0)return null;
+ return {pct:(q.bid-entry)/entry*100,perContract:(q.bid-entry)*100,total:Number.isInteger(count)&&count>0?(q.bid-entry)*100*count:null};
+}
+function journalMoney15(n){return (n<0?'−':n>0?'+':'')+'$'+Math.abs(n).toFixed(2);}
+function journalPositionMarkup14(p){
+ const ticker=normalizeTicker(p.ticker), q=predatorVerifiedQuote(p), a=journalCachedAnalysis15(ticker);
+ const c=predatorPositionAuthority51(ticker,a,p,{mode:'LIVE'});
+ const pnl=journalReturn15(p,q), action=c.title||'WATCH / VERIFY';
+ const retry=Math.max(journalRetry15.get(ticker)||0,Number(getStore(JOURNAL_RETRY_KEY15,{})[ticker])||0);
+ return `<div class="metric muted">${q?'Quote saved '+new Date(q.checkedAt).toLocaleTimeString()+' · Bid $'+q.bid.toFixed(2)+' / Ask $'+q.ask.toFixed(2):'No current verified contract quote (15-minute limit)'}</div><div class="metric">Estimated bid-based P/L: ${pnl===null?'Unknown':pnl.pct.toFixed(2)+'% · '+journalMoney15(pnl.perContract)+' per contract'+(pnl.total!==null?' · '+journalMoney15(pnl.total)+' total':'')} (before fees; not a guaranteed fill)</div><div class="command-action ${action==='EXIT'?'red':action==='HOLD'||action==='TAKE PROFIT'?'green':'yellow'}">${escapeHtml(action)}</div><div class="metric">${escapeHtml(c.reason)}</div><div class="metric muted">${journalPending14.has(ticker)?'Checking completed daily history…':a?'Validated cached daily close; verify broker before any order.':retry>Date.now()?'History unavailable; retry after '+new Date(retry).toLocaleTimeString()+'. Premium and expiration rules remain active.':'Technical history not yet verified; premium and expiration rules remain active.'}</div>`;
+}
+async function analyzeJournalPosition14(index){
+ const p=savedPositions[index];if(!p)return;
+ const ticker=normalizeTicker(p.ticker);
+ if(journalCachedAnalysis15(ticker)||journalPending14.has(ticker))return;
+ const stored=getStore(JOURNAL_RETRY_KEY15,{});
+ if(Math.max(journalRetry15.get(ticker)||0,Number(stored[ticker])||0)>Date.now())return;
+ journalPending14.add(ticker);
+ const until=Date.now()+JOURNAL_RETRY_MS15;
+ journalRetry15.set(ticker,until);
+ try{localStorage.setItem(JOURNAL_RETRY_KEY15,JSON.stringify(Object.fromEntries(Object.entries({...stored,[ticker]:until}).filter(([,v])=>v>Date.now()).slice(-60))));}catch(e){}
+ refreshJournalPositions14();
+ try{await getHistory(ticker);}finally{journalPending14.delete(ticker);refreshJournalPositions14();}
+}
+function refreshJournalPositions14(){
+ for(const node of document.querySelectorAll('[data-journal-position]')){
+  const p=savedPositions.find(x=>positionIdentityV492(x)===node.dataset.journalPosition);
+  if(p)node.innerHTML=journalPositionMarkup14(p);
+ }
 }
 function renderPositions(){
   const c = document.getElementById("positionsContainer");
@@ -1588,10 +1637,11 @@ function renderPositions(){
       <div class="metric">BE ${p.breakeven}${p.expiration ? " - Exp " + p.expiration : ""}</div>
       <div class="metric muted">Saved: ${p.entryDate ? new Date(p.entryDate).toLocaleDateString() : "N/A"}</div>
       ${(p.type==='CALL'||p.type==='PUT')?`<div class="metric"><b>Robinhood contract quote (manual, expires in 15 minutes)</b></div>
-      <div class="grid-2"><input id="predatorBid${index}" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="Bid per share"><input id="predatorAsk${index}" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="Ask per share"></div>
-      <label class="metric"><input type="checkbox" id="predatorQuoteConfirmed${index}"> I checked this exact ticker, type, strike and expiration in Robinhood.</label>
-      <button class="small-btn secondary" onclick="saveManualContractQuote(${index})">Save Contract Quote</button>
-      <div class="metric muted">${(()=>{const q=predatorVerifiedQuote(p);return q?'Quote verified locally at '+new Date(q.checkedAt).toLocaleTimeString()+' · Bid $'+q.bid.toFixed(2)+' / Ask $'+q.ask.toFixed(2):'No current verified contract quote';})()}</div>`:''}
+      <div class="grid-2"><label>Current bid ($ per share)<input id="predatorBid${index}" type="number" min="0.01" step="0.01" inputmode="decimal" value="${predatorVerifiedQuote(p)?.bid??''}" placeholder="Bid"></label><label>Current ask ($ per share)<input id="predatorAsk${index}" type="number" min="0.01" step="0.01" inputmode="decimal" value="${predatorVerifiedQuote(p)?.ask??''}" placeholder="Ask"></label></div>
+      <label class="metric" style="display:flex;align-items:center;gap:10px"><input type="checkbox" id="predatorQuoteConfirmed${index}" style="appearance:auto;-webkit-appearance:checkbox;width:24px;height:24px;min-width:24px;padding:0;margin:0;flex:none"> I checked this exact contract and current quote in Robinhood.</label>
+      <button class="small-btn secondary" onclick="safeAction('Update position quote',()=>saveManualContractQuote(${index}))">Update Quote &amp; Analyze Position</button>
+      <div class="metric">Entry premium: ${Number(p.entryPremium)>0?'$'+Number(p.entryPremium).toFixed(2):'Not recorded'}</div>
+      <div id="journalPosition14_${index}" data-journal-position="${escapeHtml(positionIdentityV492(p))}">${journalPositionMarkup14(p)}</div>`:''}
       <div class="metric"><b>Entry Thesis:</b> ${p.entryThesisLinked ? "<span class='green'>LINKED TO PREDATOR BUY</span>" : "<span class='yellow'>NOT LINKED</span>"}</div>
       ${!p.entryThesisLinked && findRecentApprovedBuyAnalysis(p.ticker,72) ? `<button class="small-btn" style="margin-top:8px;" onclick="relinkPositionToRecentBuyThesis('${p.ticker}')">Link Recent Predator BUY Thesis</button>` : ""}
       <div class="row" style="margin-top:10px;">
@@ -7745,6 +7795,7 @@ function renderCompact(ticker, a, source=""){
 }
 
 function refreshPositionCards54(){
+ refreshJournalPositions14();
  const nodes=document.querySelectorAll('#output [data-trend-position]');
  if(!nodes.length)return;
  for(const node of nodes){const r=displayedPositionResults54.find(x=>x.positionIdentity===node.dataset.trendPosition);if(r)node.outerHTML=renderTrendPosition51(r);}
@@ -8434,7 +8485,7 @@ function positionPortfolioFingerprintV492(positions){
   })));
 }
 function positionCacheValidV492(cache,positions){
-  if(!cache || cache.build!=="v50.13" || !Array.isArray(cache.results) || !Array.isArray(positions))return false;
+  if(!cache || cache.build!=="v50.15" || !Array.isArray(cache.results) || !Array.isArray(positions))return false;
   if(cache.portfolioFingerprint !== positionPortfolioFingerprintV492(positions))return false;
   if(cache.results.length !== positions.length)return false;
   return cache.results.every((r,i)=>r && r.positionIdentity===positionIdentityV492(positions[i]));
@@ -8450,7 +8501,7 @@ async function scanMyPositions(){
   let results = [];
   const liveScanId = makeLivePositionScanId();
   const liveScanContext = {scanId:liveScanId,mode:"LIVE"};
-  let cache = { build:"v50.13", scannedAt: new Date().toISOString(), scanId:liveScanId, portfolioFingerprint:positionPortfolioFingerprintV492(savedPositions), results: [] };
+  let cache = { build:"v50.15", scannedAt: new Date().toISOString(), scanId:liveScanId, portfolioFingerprint:positionPortfolioFingerprintV492(savedPositions), results: [] };
 
   for(let i=0; i<savedPositions.length; i++){
     const p = savedPositions[i], ticker = normalizeTicker(p.ticker);
