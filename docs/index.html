@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-    <title>Signal Predator AI v50.18 Three-Tab Dashboard</title>
+    <title>Signal Predator AI v50.21 Three-Tab Dashboard</title>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -293,7 +293,7 @@ body.advanced-on .scan-support{display:block}
 <div class="container">
   <div class="title">Signal Predator AI</div>
     <div class="subtitle">Daily-close signals • Monthly calls and puts</div>
-    <div class="metric muted" id="predatorBuildMarker">Build: v50.18 • Application Integrity • 60-day theoretical premium, historical volatility, zero rates/dividends; not broker quotes. Setup scores are heuristic, not probabilities; approval depends on gates.</div>
+    <div class="metric muted" id="predatorBuildMarker">Build: v50.21 • Application Integrity • 60-day theoretical premium, historical volatility, zero rates/dividends; not broker quotes. Setup scores are heuristic, not probabilities; approval depends on gates.</div>
 
   <div class="card">
     <div class="section-title">Predator Console</div>
@@ -529,7 +529,7 @@ body.advanced-on .scan-support{display:block}
         <option value="SELL_PUT">Sold Put</option>
       </select>
       <input id="posStrike" placeholder="Strike">
-      <input id="posBreakeven" placeholder="Breakeven">
+      <div class="metric muted">Breakeven calculated automatically</div>
     </div>
     <input id="posEntryPremium" placeholder="Premium Paid / Credit Received">
     <div class="field-label">Expiration Date</div>
@@ -541,8 +541,8 @@ body.advanced-on .scan-support{display:block}
     <div id="journalSummary" style="margin-top:14px;"></div>
     <button class="secondary" onclick="renderClosedTradeJournal()">View Closed Trade Archive</button>
     <div id="closedTradeJournal" style="margin-top:10px;"></div>
-    <button onclick="safeAction('Scan My Positions', scanMyPositions)">Live Position Scan</button>
-    <button class="secondary" onclick="safeAction('Quick Recheck', quickRecheckPositions)">Quick Recheck Positions</button>
+    <button onclick="safeAction('Scan My Positions', scanJournalAll19)">Scan All Positions</button>
+    
   </div>
 <input id="ticker" placeholder="Enter Stock Ticker">
   <button onclick="safeAction('Run Predator Analysis', runAI)">Run Predator Analysis</button>
@@ -623,7 +623,7 @@ function normalizeTicker(ticker){
 }
 
 // v47.9 - Separate candidate universes and read-only calibration research.
-      const PREDATOR_BUILD_ID = "v50.18";
+      const PREDATOR_BUILD_ID = "v50.21";
 const PREDATOR_BUY_UNIVERSE = Object.freeze(["SPY","QQQ","IWM","NVDA","AMD","AAPL","AMZN","META","MSFT","TSLA","INTC","BAC","XLF","SOFI","HOOD","MARA","HIMS","RIVN","U","CCL","AAL","PFE","F","ARKK","SMH"]);
 const PREDATOR_UNIVERSE_BATCH_SIZE = 15;
 const PREDATOR_BUY_BATCH_KEY = "signal_predator_buy_batch_v47_9";
@@ -1560,6 +1560,10 @@ function renderClosedTradeJournal(){
 const PREDATOR_QUOTE_MAX_AGE_MS=15*60*1000;
 function predatorQuoteStore(){try{return JSON.parse(localStorage.getItem('predator_manual_contract_quotes_v498')||'{}')||{};}catch(e){return {};}}
 function predatorQuoteKey(p){return positionIdentityV492(p);}
+function predatorLastQuote19(p){
+ const q=predatorQuoteStore()[predatorQuoteKey(p)];
+ return q&&Number.isFinite(q.bid)&&q.bid>0&&Number.isFinite(q.ask)&&q.ask>=q.bid&&Number.isFinite(q.checkedAt)&&q.checkedAt<=Date.now()?q:null;
+}
 function predatorVerifiedQuote(p){
   const q=predatorQuoteStore()[predatorQuoteKey(p)];
   if(!q || !Number.isFinite(q.bid) || !Number.isFinite(q.ask) || q.bid<=0 || q.ask<q.bid || !Number.isFinite(q.checkedAt) || Date.now()-q.checkedAt>PREDATOR_QUOTE_MAX_AGE_MS || q.checkedAt>Date.now()+60000)return null;
@@ -1578,19 +1582,19 @@ async function saveManualContractQuote(index){
   await analyzeJournalPosition14(index);
 
 }
-// v50.18: Journal guidance uses the same authority as the portfolio scan.
+// v50.21: Journal guidance uses the same authority as the portfolio scan.
 const journalPending14=new Set();
 const journalRetry15=new Map();
 const JOURNAL_RETRY_KEY15='predator_journal_retry_v5015';
 const JOURNAL_RETRY_MS15=5*60*1000;
 function journalCachedAnalysis15(ticker){
- const item=getDailyHistoryCache()[normalizeTicker(ticker)];
+ const item=readCachedDailyHistory(ticker,true);
  const status=predatorCandleStatus(ticker);
  if(!item||!status.current||item.candleDate!==status.candleDate||!Array.isArray(item.closes))return null;
  const age=Date.now()-Date.parse(item.savedAt);
  if(!Number.isFinite(age)||age<0||age>PREDATOR_HISTORY_CACHE_HARD_MAX_AGE_MS)return null;
  const closes=item.closes.slice(0,60);
- if(!closes.every(x=>Number.isFinite(x)&&x>0))return null;
+ if(closes.length<60||!closes.every(x=>Number.isFinite(x)&&x>0))return null;
  const trend=predatorPositionTrend51(closes);
  return trend&&Object.values(trend).every(Number.isFinite)?{positionTrend51:trend}:null;
 }
@@ -1603,14 +1607,19 @@ function journalMoney15(n){return (n<0?'−':n>0?'+':'')+'$'+Math.abs(n).toFixed
 function journalPositionMarkup14(p){
  const ticker=normalizeTicker(p.ticker), q=predatorVerifiedQuote(p), a=journalCachedAnalysis15(ticker);
  const c=predatorPositionAuthority51(ticker,a,p,{mode:'LIVE'});
- const pnl=journalReturn15(p,q), action=c.title||'WATCH / VERIFY';
+ const last=predatorLastQuote19(p), pnl=journalReturn15(p,q||last), action=c.title||'WATCH / VERIFY';
  const retry=Math.max(journalRetry15.get(ticker)||0,Number(getStore(JOURNAL_RETRY_KEY15,{})[ticker])||0);
- return `<div class="metric muted">${q?'Quote saved '+new Date(q.checkedAt).toLocaleTimeString()+' · Bid $'+q.bid.toFixed(2)+' / Ask $'+q.ask.toFixed(2):'No current verified contract quote (15-minute limit)'}</div><div class="metric">Estimated bid-based P/L: ${pnl===null?'Unknown':pnl.pct.toFixed(2)+'% · '+journalMoney15(pnl.perContract)+' per contract'+(pnl.total!==null?' · '+journalMoney15(pnl.total)+' total':'')} (before fees; not a guaranteed fill)</div><div class="command-action ${action==='EXIT'?'red':action==='HOLD'||action==='TAKE PROFIT'?'green':'yellow'}">${escapeHtml(action)}</div><div class="metric">${escapeHtml(c.reason)}</div><div class="metric muted">${journalPending14.has(ticker)?'Checking completed daily history…':a?'Validated cached daily close; verify broker before any order.':retry>Date.now()?'History unavailable; retry after '+new Date(retry).toLocaleTimeString()+'. Premium and expiration rules remain active.':'Technical history not yet verified; premium and expiration rules remain active.'}</div>`;
+ return `<div class="metric muted">${q?'Quote saved '+new Date(q.checkedAt).toLocaleTimeString()+' · Bid $'+q.bid.toFixed(2)+' / Ask $'+q.ask.toFixed(2):last?'Historical quote · '+new Date(last.checkedAt).toLocaleString()+' · Bid $'+last.bid.toFixed(2)+' / Ask $'+last.ask.toFixed(2):'No saved option quote (optional)'}</div><div class="metric">${q?"Current verified":last?"Historical (not current)":"Option"} bid-based P/L: ${pnl===null?'Unknown':pnl.pct.toFixed(2)+'% · '+journalMoney15(pnl.perContract)+' per contract'+(pnl.total!==null?' · '+journalMoney15(pnl.total)+' total':'')} (before fees; not a guaranteed fill)</div><div class="command-action ${action==='EXIT'?'red':action==='HOLD'||action==='TAKE PROFIT'?'green':'yellow'}">${escapeHtml(action)}</div><div class="metric">${escapeHtml(c.reason)}</div><div class="metric muted">${journalPending14.has(ticker)?'Checking completed daily history…':a?'Completed close '+predatorCandleStatus(ticker).candleDate+' · Stock $'+a.positionTrend51.close.toFixed(2)+'; verify broker before any order.':retry>Date.now()?'History unavailable; retry after '+new Date(retry).toLocaleTimeString()+'. Premium and expiration rules remain active.':'Technical history not yet verified; premium and expiration rules remain active.'}</div>`;
 }
 async function analyzeJournalPosition14(index){
- const p=savedPositions[index];if(!p)return;
+ let p=savedPositions[index];if(!p)return;
+ if(!validEntryThesis16(p.entryThesis,p)){
+  const next={...p};const existing=getPositionThesisSnapshot(p.ticker,p);
+  const buy=p.entryAnalysisCapturedAt?findRecentApprovedBuyAnalysis(p.ticker,72,p):null;
+  if(validEntryThesis16(existing,p)||buy){const linked=attachEntryThesisFromBuy(next,buy);if(linked){next.entryThesisLinked=true;next.entryAnalysisCapturedAt=linked.entryThesisCapturedAt;const rows=savedPositions.slice();rows[index]=next;if(verifiedWrite17('ai_options_positions',rows)){savedPositions[index]=next;p=next;renderPositions();}}}
+ }
  const ticker=normalizeTicker(p.ticker);
- if(journalCachedAnalysis15(ticker)||journalPending14.has(ticker))return;
+ if(journalCachedAnalysis15(ticker)||journalPending14.has(ticker)){refreshJournalPositions14();return;}
  const stored=getStore(JOURNAL_RETRY_KEY15,{});
  if(Math.max(journalRetry15.get(ticker)||0,Number(stored[ticker])||0)>Date.now())return;
  journalPending14.add(ticker);
@@ -1620,13 +1629,24 @@ async function analyzeJournalPosition14(index){
  refreshJournalPositions14();
  try{await getHistory(ticker);}finally{journalPending14.delete(ticker);refreshJournalPositions14();}
 }
+async function scanJournalAll19(){
+ for(const p of [...savedPositions]){const i=savedPositions.indexOf(p);if(i>=0)await analyzeJournalPosition14(i);}
+ refreshJournalPositions14();
+}
 function refreshJournalPositions14(){
  for(const node of document.querySelectorAll('[data-journal-position]')){
   const p=savedPositions.find(x=>positionIdentityV492(x)===node.dataset.journalPosition);
   if(p)node.innerHTML=journalPositionMarkup14(p);
  }
 }
+function migratePositionBreakevens20(){
+ const rows=savedPositions.map(p=>{const be=positionBreakeven19(p.type,Number(p.strike),Number(p.entryPremium));return be!==null&&be!==p.breakeven?{...p,breakeven:be}:p;});
+ if(rows.every((p,i)=>p===savedPositions[i]))return true;
+ if(!verifiedWrite17('ai_options_positions',rows))return false;
+ savedPositions=rows;invalidatePositionScanCacheV492();return true;
+}
 function renderPositions(){
+  const migrationOK=migratePositionBreakevens20();
   const c = document.getElementById("positionsContainer");
   if(!savedPositions.length){
     c.innerHTML = "<div class='muted'>No saved positions yet.</div>";
@@ -1636,12 +1656,12 @@ function renderPositions(){
   c.innerHTML = savedPositions.map((p,index)=>`
     <div class="card" style="padding:12px;margin-top:10px;">
       <div class="metric"><b>${p.ticker}</b> ${p.strike} ${p.type}</div>
-      <div class="metric">BE ${p.breakeven}${p.expiration ? " - Exp " + p.expiration : ""}</div>
+      <div class="metric">BE ${positionBreakeven19(p.type,Number(p.strike),Number(p.entryPremium))??p.breakeven}${p.expiration ? " - Exp " + p.expiration : ""}</div>
       <div class="metric muted">Saved: ${p.entryDate ? new Date(p.entryDate).toLocaleDateString() : "N/A"}</div>
-      ${(p.type==='CALL'||p.type==='PUT')?`<div class="metric"><b>Robinhood contract quote (manual, expires in 15 minutes)</b></div>
-      <div class="grid-2"><label>Current bid ($ per share)<input id="predatorBid${index}" type="number" min="0.01" step="0.01" inputmode="decimal" value="${predatorVerifiedQuote(p)?.bid??''}" placeholder="Bid"></label><label>Current ask ($ per share)<input id="predatorAsk${index}" type="number" min="0.01" step="0.01" inputmode="decimal" value="${predatorVerifiedQuote(p)?.ask??''}" placeholder="Ask"></label></div>
+      ${(p.type==='CALL'||p.type==='PUT')?`<button onclick="safeAction('Scan Position',()=>analyzeJournalPosition14(${index}))">Scan Position</button><details><summary>Optional: update Robinhood quote</summary><div class="metric muted">Only needed for current premium-based P/L and risk rules.</div>
+      <div class="grid-2"><label>Current bid ($ per share)<input id="predatorBid${index}" type="number" min="0.01" step="0.01" inputmode="decimal" value="${predatorLastQuote19(p)?.bid??''}" placeholder="Bid"></label><label>Current ask ($ per share)<input id="predatorAsk${index}" type="number" min="0.01" step="0.01" inputmode="decimal" value="${predatorLastQuote19(p)?.ask??''}" placeholder="Ask"></label></div>
       <label class="metric" style="display:flex;align-items:center;gap:10px"><input type="checkbox" id="predatorQuoteConfirmed${index}" style="appearance:auto;-webkit-appearance:checkbox;width:24px;height:24px;min-width:24px;padding:0;margin:0;flex:none"> I checked this exact contract and current quote in Robinhood.</label>
-      <button class="small-btn secondary" onclick="safeAction('Update position quote',()=>saveManualContractQuote(${index}))">Update Quote &amp; Analyze Position</button>
+      <button class="small-btn secondary" onclick="safeAction('Update position quote',()=>saveManualContractQuote(${index}))">Save Optional Quote</button></details>
       <div class="metric">Entry premium: ${Number(p.entryPremium)>0?'$'+Number(p.entryPremium).toFixed(2):'Not recorded'}</div>
       <div id="journalPosition14_${index}" data-journal-position="${escapeHtml(positionIdentityV492(p))}">${journalPositionMarkup14(p)}</div>`:''}
       <div class="metric"><b>Entry Thesis:</b> ${validEntryThesis16(getPositionThesisSnapshot(p.ticker,p),p) ? "<span class='green'>LINKED TO PREDATOR BUY</span> · Stop $"+getPositionThesisSnapshot(p.ticker,p).trend51.stop.toFixed(2) : "<span class='yellow'>NOT LINKED</span>"}</div>
@@ -1653,17 +1673,23 @@ function renderPositions(){
       </div>
     </div>
   `).join("");
+  if(!migrationOK)c.insertAdjacentHTML("afterbegin", "<div class=\"metric yellow\">Breakeven storage update failed; displayed values are calculated. Retry after checking browser storage.</div>");
   renderJournalSummary();
 }
 
+function positionBreakeven19(type,strike,premium){
+ if(!["CALL","PUT","SELL_CALL","SELL_PUT"].includes(type)||!Number.isFinite(strike)||strike<=0||!Number.isFinite(premium)||premium<=0)return null;
+ const be=Math.round((strike+(type.endsWith("PUT")?-premium:premium))*100)/100;return be>0?be:null;
+}
 function addPosition(){
   const ticker = normalizeTicker(document.getElementById("posTicker").value);
   const type = document.getElementById("posType").value;
   const strike = parseFloat(document.getElementById("posStrike").value);
-  const breakeven = parseFloat(document.getElementById("posBreakeven").value);
+  
   const entryPremium = parseFloat(document.getElementById("posEntryPremium").value || "0");
   const expiration = document.getElementById("posExpiration").value;
-  if(!ticker || Number.isNaN(strike) || Number.isNaN(breakeven)){ alert("Enter ticker, strike, and breakeven."); return; }
+  const breakeven = positionBreakeven19(type,strike,entryPremium);
+  if(!ticker || breakeven===null || !expiration){ alert("Enter ticker, positive strike and premium, and expiration."); return; }
   const purchaseRaw=document.getElementById("posPurchaseTime").value;
   const purchaseMs=Date.parse(purchaseRaw);
   if(purchaseRaw && (!Number.isFinite(purchaseMs)||purchaseMs>Date.now())){alert("Enter a valid purchase time that is not in the future.");return;}
@@ -1689,7 +1715,7 @@ function addPosition(){
   }else{
     alert(`${ticker} saved, but no recent Predator BUY thesis was found. Predator will NOT invent an entry thesis. Recover the original approval from the Trade Journal if available.`);
   }
-  ["posTicker","posStrike","posBreakeven","posEntryPremium","posExpiration","posPurchaseTime"].forEach(id=>document.getElementById(id).value="");
+  ["posTicker","posStrike","posEntryPremium","posExpiration","posPurchaseTime"].forEach(id=>document.getElementById(id).value="");
   renderRiskControlSummary();
 }
 function removePosition(index){
@@ -1988,7 +2014,7 @@ function predatorExchangeHoliday(iso){
   const year=Number(iso.slice(0,4));
   for(const y of [year-1,year,year+1]){
     const holidays=[
-      predatorObservedHoliday(y,1,1),
+      (new Date(Date.UTC(y,0,1)).getUTCDay()===6 ? `${y}-01-01` : predatorObservedHoliday(y,1,1)),
       predatorNthWeekday(y,1,1,3),
       predatorNthWeekday(y,2,1,3),
       predatorLastWeekday(y,5,1),
@@ -2007,8 +2033,12 @@ function predatorExchangeHoliday(iso){
 function predatorExpectedCompletedSession(now=new Date()){
   const p=predatorEasternParts(now);
   let day=new Date(`${p.year}-${p.month}-${p.day}T12:00:00Z`);
-  // Conservative daily-feed cutoff at 19:00 Eastern. The provider can still lag.
-  if(Number(p.hour)<19)day.setUTCDate(day.getUTCDate()-1);
+  // Regular close plus 15-minute feed buffer; early close on scheduled half days.
+  const isoToday=day.toISOString().slice(0,10), y=Number(p.year);
+  const thanksgiving=predatorNthWeekday(y,11,4,4);
+  const next=new Date(thanksgiving+"T12:00:00Z");next.setUTCDate(next.getUTCDate()+1);
+  const early=isoToday===next.toISOString().slice(0,10)||isoToday===`${y}-12-24`||isoToday===`${y}-07-03`;
+  if(Number(p.hour)*60+Number(p.minute)<(early?13:16)*60+15)day.setUTCDate(day.getUTCDate()-1);
   for(let i=0;i<14;i++){
     const iso=day.toISOString().slice(0,10);
     if(day.getUTCDay()!==0 && day.getUTCDay()!==6 && !predatorExchangeHoliday(iso))return iso;
@@ -2031,17 +2061,8 @@ function predatorCandleStatus(symbol, now=new Date()){
   const candleDate=typeof row?.candleDate==="string" ? row.candleDate : null;
   const expected=predatorExpectedCompletedSession(now);
   const valid=!!candleDate && /^\d{4}-\d{2}-\d{2}$/.test(candleDate);
-  const eastern=predatorEasternParts(now);
-  const today=`${eastern.year}-${eastern.month}-${eastern.day}`;
-  // A newer-than-conservative-expected bar is legitimate only after the
-  // regular 16:00 ET close. Allow 15 minutes for a completed daily feed.
-  // Never treat a future-dated bar or today's unfinished bar as completed.
-  const minutes=Number(eastern.hour)*60+Number(eastern.minute);
-  const todayCompleted=minutes>=16*60+15;
-  const latestAllowed=todayCompleted ? today : predatorPreviousTradingSession(today);
-  const current=valid && candleDate>=expected && candleDate<=latestAllowed &&
-    !predatorExchangeHoliday(candleDate) &&
-    ![0,6].includes(new Date(`${candleDate}T12:00:00Z`).getUTCDay());
+  const latestAllowed=expected;
+  const current=valid && candleDate===expected;
   return {candleDate:valid?candleDate:null, expected, latestAllowed, current, source:row?.source||"unknown", checkedAt:row?.checkedAt||null};
 }
 function predatorSaveCandleMeta(symbol,candleDate,source){
@@ -2051,16 +2072,24 @@ function predatorSaveCandleMeta(symbol,candleDate,source){
   setStore(PREDATOR_CANDLE_META_KEY,Object.fromEntries(Object.entries(meta).slice(-60)));
 }
 function predatorFreshnessLabel(status){
-  return `Newest completed candle: ${status.candleDate||"UNKNOWN"} | Minimum expected: ${status.expected} | Latest completed permitted: ${status.latestAllowed} | ${status.current?"CURRENT DAILY CLOSE":"STALE / UNVERIFIED"}`;
+  return `Newest completed candle: ${status.candleDate||"UNKNOWN"} | Required session: ${status.expected} | Latest completed permitted: ${status.latestAllowed} | ${status.current?"CURRENT DAILY CLOSE":"STALE / UNVERIFIED"}`;
 }
 function getDailyHistoryCache(){
   const c = getStore(PREDATOR_DAILY_HISTORY_CACHE_KEY, {});
   return c && typeof c === "object" ? c : {};
 }
+function validDailyCacheCloses21(closes){
+  return Array.isArray(closes) && closes.length>=60 && Array.from(closes.slice(0,60)).every(v=>Number.isFinite(v)&&v>0);
+}
+function validDailyCacheDate21(day){
+  if(typeof day!=="string" || !/^\d{4}-\d{2}-\d{2}$/.test(day))return false;
+  const d=new Date(day+"T12:00:00Z");
+  return Number.isFinite(d.getTime()) && d.toISOString().slice(0,10)===day && day<=predatorExpectedCompletedSession() && ![0,6].includes(d.getUTCDay()) && !predatorExchangeHoliday(day);
+}
 function readCachedDailyHistory(symbol, allowStale=false){
   try{
     const item = getDailyHistoryCache()[normalizeTicker(symbol)];
-    if(!item || !Array.isArray(item.closes) || !item.closes.length || !item.savedAt) return null;
+    if(!item || !validDailyCacheCloses21(item.closes) || !validDailyCacheDate21(item.candleDate) || !item.savedAt) return null;
     const ageMs = Date.now() - new Date(item.savedAt).getTime();
     if(!Number.isFinite(ageMs) || ageMs < 0) return null;
     if(!allowStale && ageMs > PREDATOR_HISTORY_CACHE_MAX_AGE_MS) return null;
@@ -2072,7 +2101,7 @@ function readCachedDailyHistory(symbol, allowStale=false){
 function writeCachedDailyHistory(symbol, closes){
   try{
     const key = normalizeTicker(symbol);
-    if(!key || !Array.isArray(closes) || !closes.length) return;
+    if(!key || !validDailyCacheCloses21(closes) || !validDailyCacheDate21(getStore(PREDATOR_CANDLE_META_KEY,{})?.[key]?.candleDate)) return;
     const c = getDailyHistoryCache();
     c[key] = {closes:closes.slice(0,60), savedAt:new Date().toISOString(), candleDate:getStore(PREDATOR_CANDLE_META_KEY,{})?.[key]?.candleDate||null};
     const entries = Object.entries(c).sort((a,b)=>new Date(b[1]?.savedAt||0)-new Date(a[1]?.savedAt||0)).slice(0,40);
@@ -2158,7 +2187,7 @@ async function getHistory(symbol, options={}){
   const forceFresh = !!options.forceFresh;
   const allowStaleFallback = options.allowStaleFallback !== false;
   try{
-    const cached = readCachedDailyHistory(symbol, false);
+    const cached = readCachedDailyHistory(symbol, true);
     if(cached && !forceFresh && predatorCandleStatus(symbol).current){
       lastApiIssue = null;
       updateApiStatus(`Daily history loaded from cache (${Math.floor(cached.ageMs/60000)} min old).`, "green");
@@ -2178,7 +2207,7 @@ async function getHistory(symbol, options={}){
     const providerStop=predatorProviderStop();
     if(providerStop){
       lastApiIssue={kind:"PROVIDER_RATE_LIMIT",message:providerStop.message,at:providerStop.at};
-      const fallback=readCachedDailyHistory(symbol,true);
+      const fallback=allowStaleFallback ? readCachedDailyHistory(symbol,true) : null;
       if(fallback) return fallback.closes.slice();
       updateApiStatus("PROVIDER RATE LIMIT: Alpha Vantage rejected a request. No verified history is available for this ticker.", "yellow");
       return null;
@@ -2202,9 +2231,9 @@ async function getHistory(symbol, options={}){
       return null;
     }
 
-    const datedCandles = Object.entries(series).filter(([day])=>/^\d{4}-\d{2}-\d{2}$/.test(day)).sort((a,b)=>b[0].localeCompare(a[0]));
-    const closes = datedCandles.slice(0,60).map(([,v])=>parseFloat(v["4. close"])).filter(v=>Number.isFinite(v)&&v>0);
-    if(closes.length){
+    const datedCandles = Object.entries(series).filter(([day])=>/^\d{4}-\d{2}-\d{2}$/.test(day)&&day<=predatorExpectedCompletedSession()&&!predatorExchangeHoliday(day)&&![0,6].includes(new Date(day+"T12:00:00Z").getUTCDay())).sort((a,b)=>b[0].localeCompare(a[0]));
+    const closes = datedCandles.slice(0,60).map(([,v])=>parseFloat(v["4. close"]));
+    if(closes.length>=60 && closes.every(v=>Number.isFinite(v)&&v>0)){
       predatorSaveCandleMeta(symbol,datedCandles[0][0],"Alpha Vantage daily");
       writeCachedDailyHistory(symbol, closes);
       logDataRequest("daily", true, "Daily candles loaded and cached");
@@ -3112,6 +3141,7 @@ function predatorPositionRule51(t, type, dte, baseline, pnl, contracts){
  if(hit)return out('EXIT','Completed close breached the recorded structural invalidation.');
  if(reversed)return out('EXIT','EMA regime, slope and closing price confirm an opposing trend.');
  if(Number.isFinite(pnl)&&pnl>0&&((target>0&&sign*(t.close-target)>=0)||pnl>=50))return out('TAKE PROFIT','Recorded underlying target reached with positive bid-based P/L, or premium gain reached 50%.');
+ if(validStop&&Number.isFinite(target)&&target>0&&sign*(t.close-target)>=0)return out('WATCH / VERIFY','Technical underlying target reached; review taking profit in Robinhood. Actual option profit is not established by the stock close.');
  if(dte<=14||weak){if(Number.isFinite(pnl)&&contracts>1)return out('REDUCE','Trend weakening or expiration within 14 days; review partial close.');return out('WATCH / VERIFY','Trend weakening or expiration within 14 days; verify quote and review full-position risk.');}
  if(!validStop)return out('WATCH / VERIFY','Original structural invalidation is not recorded; do not invent an entry thesis.');
  return out('HOLD','Recorded invalidation intact and no confirmed trend reversal. Fresh entry approval is not required.');
@@ -8288,7 +8318,7 @@ function positionPortfolioFingerprintV492(positions){
   })));
 }
 function positionCacheValidV492(cache,positions){
-  if(!cache || cache.build!=="v50.18" || !Array.isArray(cache.results) || !Array.isArray(positions))return false;
+  if(!cache || cache.build!=="v50.21" || !Array.isArray(cache.results) || !Array.isArray(positions))return false;
   if(cache.portfolioFingerprint !== positionPortfolioFingerprintV492(positions))return false;
   if(cache.results.length !== positions.length)return false;
   return cache.results.every((r,i)=>r && r.positionIdentity===positionIdentityV492(positions[i]));
@@ -8304,7 +8334,7 @@ async function scanMyPositions(){
   let results = [];
   const liveScanId = makeLivePositionScanId();
   const liveScanContext = {scanId:liveScanId,mode:"LIVE"};
-  let cache = { build:"v50.18", scannedAt: new Date().toISOString(), scanId:liveScanId, portfolioFingerprint:positionPortfolioFingerprintV492(savedPositions), results: [] };
+  let cache = { build:"v50.21", scannedAt: new Date().toISOString(), scanId:liveScanId, portfolioFingerprint:positionPortfolioFingerprintV492(savedPositions), results: [] };
 
   for(let i=0; i<savedPositions.length; i++){
     const p = savedPositions[i], ticker = normalizeTicker(p.ticker);
@@ -8497,14 +8527,14 @@ function predatorImportDailyCSV(){
         const date=cols[dateIdx],price=Number(cols[closeIdx]);
         if(!sym||!/^[A-Z][A-Z0-9.-]{0,9}$/.test(sym)||!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(price)||price<=0)continue;
         const parsed=new Date(date+"T12:00:00Z");
-        if(!Number.isFinite(parsed.getTime())||parsed.toISOString().slice(0,10)!==date||date>predatorExpectedCompletedSession())continue;
+        if(!Number.isFinite(parsed.getTime())||parsed.toISOString().slice(0,10)!==date||!validDailyCacheDate21(date))continue;
         (groups[sym] ||= []).push({date,price});
       }
       let imported=0, current=0, details=[];
       for(const [sym,bars] of Object.entries(groups)){
         const sorted=bars.sort((a,b)=>b.date.localeCompare(a.date));
         const unique=sorted.filter((v,i,a)=>i===0||v.date!==a[i-1].date).slice(0,60);
-        if(unique.length<30){details.push(sym+": fewer than 30 bars");continue;}
+        if(unique.length<60){details.push(sym+": fewer than 60 bars");continue;}
         const existing=predatorCandleStatus(sym);
         if(existing.candleDate && existing.candleDate>unique[0].date){details.push(sym+": existing history is newer");continue;}
         predatorSaveCandleMeta(sym,unique[0].date,"User-imported CSV (not provider verified)");
