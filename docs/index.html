@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-    <title>Signal Predator AI v50.27 Three-Tab Dashboard</title>
+    <title>Signal Predator AI v50.28 Three-Tab Dashboard</title>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -287,28 +287,15 @@ body.advanced-on .scan-support{display:block}
 .predator-tab-panel[hidden]{display:none!important}
 .predator-tab-panel>.card{margin-top:12px}
 #predatorDiagnostics{margin-top:18px}
-#predatorKeySetup27{margin:12px 0 4px;padding:12px}
-#predatorKeySetup27>summary{cursor:pointer;font-weight:700;color:#6dffd6;line-height:1.5}
-#predatorKeySetup27 a{color:#6dffd6;text-decoration:underline}
-#predatorClearKey27[hidden],#predatorJournalKey27[hidden]{display:none!important}
+#predatorJournalKey27[hidden]{display:none!important}
 </style>
 </head>
 <body>
 <div class="container">
   <div class="title">Signal Predator AI</div>
 <div class="subtitle">Daily-close signals • Monthly calls and puts</div>
-<div class="metric muted" id="predatorBuildMarker">Build: v50.27 • Daily-close analysis</div>
-<details id="predatorKeySetup27" class="card" open>
- <summary id="predatorKeySummary27">Market data · Setup required</summary>
- <div id="apiKeyStatus" class="metric" role="status" aria-live="polite">Checking saved key…</div>
- <div class="metric muted">One-time setup. Paste your free Alpha Vantage key to unlock new daily-close data on this device. No paid plan needed.</div>
- <label class="field-label" for="alphaVantageKeyInput">Alpha Vantage API key</label>
- <input id="alphaVantageKeyInput" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste your free key">
- <button type="button" onclick="safeAction('Save API Key',saveAlphaVantageKey)">Save API Key</button>
- <div class="metric"><a href="https://www.alphavantage.co/support/#api-key" target="_blank" rel="noopener noreferrer">Get a free key</a></div>
- <button type="button" id="predatorClearKey27" class="secondary" onclick="safeAction('Clear API Key',clearAlphaVantageKey)" hidden>Clear saved key</button>
- <div class="metric muted">Saved only in this browser. Do not share your key. A saved key is not verification that the provider will accept it.</div>
-</details>
+<div class="metric muted" id="predatorBuildMarker">Build: v50.28 • Daily-close analysis</div>
+<div id="apiKeyStatus" class="metric muted" role="status" aria-live="polite">Market data · Checking built-in key…</div>
 <nav id="predatorTabs" aria-label="Predator main sections" role="tablist"><button type="button" id="predator-tab-watch" role="tab" class="predator-tab active" aria-controls="predator-panel-watch" aria-selected="true">Watchlist &amp; Scan</button><button type="button" id="predator-tab-journal" role="tab" class="predator-tab" aria-controls="predator-panel-journal" aria-selected="false">Trade Journal</button><button type="button" id="predator-tab-account" role="tab" class="predator-tab" aria-controls="predator-panel-account" aria-selected="false">Account &amp; Risk</button></nav>
 <div id="predatorTabSections"><section id="predator-panel-watch" class="predator-tab-panel" role="tabpanel" aria-labelledby="predator-tab-watch"><div class="card">
    <div class="section-title">Predator BUY Universe</div>
@@ -420,12 +407,11 @@ body.advanced-on .scan-support{display:block}
     <div class="metric">Position Hold Duration Guide <span class="green">ACTIVE</span></div>
     <div class="metric">Predator Command Center <span class="green">ACTIVE</span></div>
     <div class="metric">Unified Final Decision Layer <span class="green">ACTIVE</span></div>
-    <div class="metric muted">Core safeguards active. Enter your own free Alpha Vantage key once; no key is embedded in source.</div>
+    <div class="metric muted">Core safeguards active. The personal-use free Alpha Vantage key is built into this version; no key setup is required.</div>
   </div>
 <div class="card">
     <div class="section-title">API Status / Security</div>
-    <div class="metric muted">Manage your free key in Market data at the top of Predator.</div>
-    <button type="button" class="secondary" onclick="openFreeKeySetup26()">Manage API Key</button>
+    <div class="metric muted">Personal-use build: the key is included in the source. Provider acceptance is checked by normal daily-data requests, not by a separate setup scan. Do not redistribute this build.</div>
     <div id="apiStatusBox"><div class="muted">No API check yet.</div></div>
   </div>
 <div class="card">
@@ -546,71 +532,18 @@ body.advanced-on .scan-support{display:block}
 const APP_CONFIG = Object.freeze({
   apiTimeoutMs: 18000,
   maxBackupItems: 250,
-  alphaVantageKeyStorageKey: "signal_predator_alpha_vantage_key"
+  // User-authorized personal-use deployment. This key is visible in client source.
+  embeddedAlphaVantageKey: "OHCJWFQEFSXI8IJ3"
 });
 
 function getAlphaVantageKey(){
-  try{
-    const storageKey = APP_CONFIG.alphaVantageKeyStorageKey;
-    let savedKey = String(localStorage.getItem(storageKey) || "").trim();
-
-    return /^[A-Za-z0-9_-]{8,}$/.test(savedKey) ? savedKey : "";
-  }catch(e){
-    return "";
-  }
+  const configured=String(APP_CONFIG.embeddedAlphaVantageKey||"").trim();
+  return /^[A-Za-z0-9_-]{8,}$/.test(configured)?configured:"";
 }
-
 function hasAlphaVantageKey(){
-  return getAlphaVantageKey().length >= 8;
+  return getAlphaVantageKey().length>=8;
 }
-
-function maskApiKey(key){
-  const k = String(key || "");
-  if(k.length < 8) return "NOT SAVED";
-  return `${k.slice(0,4)}----${k.slice(-3)}`;
-}
-
-function saveAlphaVantageKey(){
-  const input = document.getElementById("alphaVantageKeyInput");
-  if(!input) return;
-  const key = String(input.value || "").trim();
-
-  if(key.length < 8 || !/^[A-Za-z0-9_-]+$/.test(key)){
-    alert("Enter a valid Alpha Vantage API key.");
-    return;
-  }
-
-  try{
-    localStorage.setItem(APP_CONFIG.alphaVantageKeyStorageKey, key);
-    if(getAlphaVantageKey()!==key)throw new Error("Key storage verification failed");
-    input.value = "";
-    if(lastApiIssue?.kind==="NO_API_KEY")lastApiIssue=null;
-    const setup=document.getElementById("predatorKeySetup27");if(setup)setup.open=false;
-    renderApiKeyStatus();
-    const out=document.getElementById("output");
-    if(out?.dataset?.predatorKeyRequired==="1"){
-      out.innerHTML='<div class="card hold-alert"><div class="section-title">KEY SAVED</div><div class="metric">Run your scan again. No market-data request has been made just by saving this key.</div></div>';
-      delete out.dataset.predatorKeyRequired;
-    }
-    updateApiStatus("Key saved on this device. Run a scan to verify market data.", "green");
-  }catch(e){
-    alert("Safari blocked local storage. The API key could not be saved.");
-  }
-}
-
-function clearAlphaVantageKey(){
-  try{
-    localStorage.removeItem(APP_CONFIG.alphaVantageKeyStorageKey);
-  }catch(e){}
-  renderApiKeyStatus();
-  updateApiStatus("API key removed from this device. Add a new key to resume API requests.", "yellow");
-}
-
-function openFreeKeySetup26(){
- const setup=document.getElementById("predatorKeySetup27"),input=document.getElementById("alphaVantageKeyInput");
- if(setup)setup.open=true;setup?.scrollIntoView?.({behavior:"smooth",block:"start"});input?.focus?.();
-}
-// v50.27: a missing credential is a setup condition, not fifteen failed tickers.
+// Missing/malformed build credentials remain configuration failures, not market decisions.
 function predatorNeedsKey27(tickers){
  return !hasAlphaVantageKey() && tickers.length>0 && !tickers.some(t=>!!readCachedDailyHistory(t,false));
 }
@@ -620,34 +553,29 @@ function predatorKeyRequired27(destination="output"){
   if(destination==="output"){
    delete out.dataset.predatorSession;delete out.dataset.predatorTicker;delete out.dataset.predatorHistory;
    out.dataset.predatorKeyRequired="1";
-   out.innerHTML='<div class="card weak-alert"><div class="section-title">SETUP REQUIRED</div><div class="metric">Save your free Alpha Vantage API key above, then run your scan again. No data requests were made and no trading decision was reached.</div><button type="button" onclick="openFreeKeySetup26()">Set Free API Key</button></div>';
+   out.innerHTML='<div class="card weak-alert"><div class="section-title">DATA CONFIGURATION MISSING</div><div class="metric">The built-in free Alpha Vantage key is missing or malformed. Request a corrected Predator build. No market-data requests were made and no trading decision was reached.</div></div>';
   }else{
    out.hidden=false;
-   out.innerHTML='Set your free API key to check new daily closes. Existing verified data, expiration and manual quote guidance remain available. <button type="button" class="secondary" onclick="openFreeKeySetup26()">Set Free API Key</button>';
+   out.innerHTML='The built-in data key is missing. Request a corrected build. Verified cached data, expiration and manual quote guidance remain available.';
   }
  }
- lastApiIssue={kind:"NO_API_KEY",message:"Save your free Alpha Vantage API key before requesting fresh daily closes.",at:new Date().toISOString()};
+ lastApiIssue={kind:"NO_API_KEY",message:"Built-in Alpha Vantage key missing or malformed. Request a corrected build.",at:new Date().toISOString()};
  renderApiKeyStatus();
 }
 function renderBudget26(){
  const el=document.getElementById("predatorBudget26");if(!el)return;
  const u=getPredatorApiUsage(),key=hasAlphaVantageKey(),session=predatorExpectedCompletedSession();
- const html='<div>Completed session required: '+escapeHtml(session)+'</div><div>Free API requests today: '+Math.max(0,safeNum(u.requests,0))+'/25 (local device count)</div>'+(key?'':'<button type="button" class="secondary small-btn" onclick="openFreeKeySetup26()">Set Free API Key</button><div>One-time setup; cached data remains free.</div>');
+ const html='<div>Completed session required: '+escapeHtml(session)+'</div><div>Free API requests today: '+Math.max(0,safeNum(u.requests,0))+'/25 (local device count)</div>'+(key?'':'<div class="yellow">Built-in data key missing; request a corrected build.</div>');
  if(el.innerHTML!==html)el.innerHTML=html;
 }
 function renderApiKeyStatus(){
-  const box = document.getElementById("apiKeyStatus");
-  if(!box) return;
-  const key = getAlphaVantageKey();
-  box.textContent = key
-    ? "Key saved on this device. Run a scan to verify data access."
-    : "SETUP REQUIRED — paste your free key below.";
-  const summary=document.getElementById("predatorKeySummary27"),setup=document.getElementById("predatorKeySetup27"),clear=document.getElementById("predatorClearKey27"),journal=document.getElementById("predatorJournalKey27");
-  if(summary)summary.textContent=key?"Market data · Key saved":"Market data · Setup required";
-  if(setup&&!key)setup.open=true;
-  if(clear)clear.hidden=!key;
-  if(journal&&key){journal.hidden=true;journal.innerHTML="";}
-  renderBudget26();
+ const box=document.getElementById("apiKeyStatus"),key=hasAlphaVantageKey(),journal=document.getElementById("predatorJournalKey27");
+ if(box){
+  box.textContent=predatorKeyRejected28?"Market data · Provider rejected the built-in key — request an updated build":key?"Market data · Built-in key configured — no setup required":"Market data · Built-in key missing";
+  box.className=key&&!predatorKeyRejected28?"metric muted":"metric yellow";
+ }
+ if(journal&&key){journal.hidden=true;journal.innerHTML="";}
+ renderBudget26();
 }
 const DEFAULT_WATCHLIST = ["SPY","NVDA","TSLA","QQQ","AAPL","AMD","META","NFLX","AMZN","COIN"];
 
@@ -656,7 +584,7 @@ function normalizeTicker(ticker){
 }
 
 // v47.9 - Separate candidate universes and read-only calibration research.
-      const PREDATOR_BUILD_ID = "v50.27";
+      const PREDATOR_BUILD_ID = "v50.28";
 const PREDATOR_BUY_UNIVERSE = Object.freeze(["SPY","QQQ","IWM","NVDA","AMD","AAPL","AMZN","META","MSFT","TSLA","INTC","BAC","XLF","SOFI","HOOD","MARA","HIMS","RIVN","U","CCL","AAL","PFE","F","ARKK","SMH"]);
 const PREDATOR_UNIVERSE_BATCH_SIZE = 15;
 const PREDATOR_BUY_BATCH_KEY = "signal_predator_buy_batch_v47_9";
@@ -1563,7 +1491,7 @@ async function saveManualContractQuote(index){
   await analyzeJournalPosition14(index);
 
 }
-// v50.27: Journal guidance uses the same verified daily-close authority as the portfolio scan.
+// v50.28: Journal guidance uses the same verified daily-close authority as the portfolio scan.
 const journalPending14=new Set();
 const journalRetry15=new Map();
 const JOURNAL_RETRY_KEY15='predator_journal_retry_v5015';
@@ -1970,7 +1898,9 @@ function classifyAlphaVantageMessage(data){
     return {kind:"PROVIDER_RATE_LIMIT",message:msg};
   if(/premium endpoint|requires? (a )?premium|premium subscription required|not available for free|not supported by your plan|subscription required/i.test(lower))
     return {kind:"ENDPOINT_ENTITLEMENT",message:msg};
-  if(/invalid api key|apikey is invalid|invalid api call|invalid symbol|invalid ticker/i.test(lower) || data?.["Error Message"])
+  if(/invalid api key|api\s*key (?:is |was )?(?:invalid|not valid|incorrect)|invalid apikey/i.test(lower))
+    return {kind:"INVALID_API_KEY",message:msg};
+  if(/invalid api call|invalid symbol|invalid ticker/i.test(lower) || data?.["Error Message"])
     return {kind:"INVALID_SYMBOL_OR_API_ERROR",message:msg};
   return {kind:"API_MESSAGE",message:msg};
 }
@@ -1984,6 +1914,7 @@ function predatorPacedFetch(url,options,purpose="scan"){
   const delay=Math.max(0,PREDATOR_API_MIN_INTERVAL_MS-(Date.now()-predatorLastRequestStartedAt));
   if(delay)await new Promise(resolve=>setTimeout(resolve,delay));
   const send=async()=>{
+   if(predatorKeyRejected28)throw Object.assign(new Error("Provider rejected the built-in API key. Request not sent."),{kind:"INVALID_API_KEY"});
    if(getAlphaVantageKey()!==u.searchParams.get("apikey"))throw Object.assign(new Error("API key was cleared or changed; request not sent."),{kind:"NO_API_KEY"});
    if(options?.signal?.aborted)throw Object.assign(new Error("Request expired before sending."),{name:"AbortError"});
    if(predatorProviderStop())throw Object.assign(new Error("Provider limit active; request not sent."),{kind:"PROVIDER_RATE_LIMIT"});
@@ -2166,6 +2097,7 @@ function predatorDataStopDescription(){
   return `${issue.kind}: ${predatorSafeProviderText(issue.message)}`;
 }
 
+let predatorKeyRejected28=false;
 async function fetchJson(url,purpose="scan"){
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), APP_CONFIG.apiTimeoutMs);
@@ -2177,6 +2109,7 @@ async function fetchJson(url,purpose="scan"){
       const classified = classifyAlphaVantageMessage(data);
       lastApiIssue = {kind:classified.kind, message:String(classified.message), at:new Date().toISOString()};
       if(classified.kind === "PROVIDER_RATE_LIMIT") predatorMarkProviderStop(classified.message);
+      if(classified.kind === "INVALID_API_KEY"){predatorKeyRejected28=true;renderApiKeyStatus();}
       updatePredatorApiOutcome(classified.kind === "PROVIDER_RATE_LIMIT" ? "quota" : "failure");
       try{ logDataRequest("alpha", false, String(classified.message).slice(0,160)); }catch(e){}
 
@@ -2228,7 +2161,8 @@ const predatorHistoryInFlight26=new Map();
 async function loadVerifiedDailyHistory26(symbol,expected,purpose){
  const fail=(kind,message)=>{lastApiIssue={kind,message,at:new Date().toISOString()};updateApiStatus(message,"yellow");return null;};
  try{
-  const key=getAlphaVantageKey();if(!key)return fail("NO_API_KEY","Add your free Alpha Vantage key in API Status / Security.");
+  const key=getAlphaVantageKey();if(!key)return fail("NO_API_KEY","Built-in Alpha Vantage key missing or malformed. Request a corrected build.");
+  if(predatorKeyRejected28)return fail("INVALID_API_KEY","Provider rejected the built-in API key. Request a corrected build; no further fresh requests this session.");
   const stop=predatorProviderStop();if(stop)return fail("PROVIDER_RATE_LIMIT",stop.message);
   const d=await fetchJson("https://www.alphavantage.co/query?function=TIME_SERIES_DAILY&symbol="+encodeURIComponent(symbol)+"&outputsize=compact&apikey="+encodeURIComponent(key),purpose);
   if(!d?.["Time Series (Daily)"])return fail(lastApiIssue?.kind||"NO_HISTORY",lastApiIssue?.message||"Daily closing history unavailable. No trading decision.");
@@ -7505,7 +7439,7 @@ function renderApiFailureDiagnostic(ticker, extraMessage=""){
   let diagnosis = "Predator could not get enough market data to make a reliable decision.";
   let action = "Wait a moment and try again. Do not treat this as NO TRADE.";
 
-  if(issue?.kind==="NO_API_KEY"){diagnosis="No free Alpha Vantage API key is saved.";action="Tap Set Free API Key above, enter the key once, and run the scan again.";}else if(likelyLimit){
+  if(issue?.kind==="INVALID_API_KEY"){diagnosis="Alpha Vantage rejected the built-in key.";action="Request a corrected build. No further fresh data requests will be made during this page session.";}else if(issue?.kind==="NO_API_KEY"){diagnosis="The built-in free Alpha Vantage key is missing or malformed.";action="Request a corrected Predator build. No manual key setup is required.";}else if(likelyLimit){
     diagnosis = "The free API request budget or provider limit was reached.";
     action = "Pause scanning and retry after the API window resets.";
   }else if(likelyPremium){
@@ -7792,7 +7726,7 @@ async function scanList(list, title){
     const savedAnalysis=getFreshTickerAnalysis(ticker);
     const sameSessionAnalysis=!!savedAnalysis && /completed daily close/i.test(String(savedAnalysis.priceSource||""));
     const hadFreshCache = sameSessionAnalysis || (!!readCachedDailyHistory(ticker, false) && predatorCandleStatus(ticker).current);
-    if(!hasAlphaVantageKey()&&!hadFreshCache){failures.push({ticker,stage:"Setup required",message:"Not requested: free API key missing."});continue;}
+    if(!hasAlphaVantageKey()&&!hadFreshCache){failures.push({ticker,stage:"Data configuration",message:"Not requested: built-in API key missing."});continue;}
     if((quotaStopped || predatorProviderStop()) && !hadFreshCache){
       failures.push({ticker, stage:"API budget", message:"Not requested after local budget or provider limit. Cache: "+escapeHtml(getStore(PREDATOR_CACHE_AUDIT_KEY,{})?.[ticker]?.reason||"No verified same-session analysis")});
       continue;
@@ -8072,7 +8006,7 @@ function positionPortfolioFingerprintV492(positions){
   })));
 }
 function positionCacheValidV492(cache,positions){
-  if(!cache || cache.build!=="v50.27" || !Array.isArray(cache.results) || !Array.isArray(positions))return false;
+  if(!cache || cache.build!=="v50.28" || !Array.isArray(cache.results) || !Array.isArray(positions))return false;
   if(cache.portfolioFingerprint !== positionPortfolioFingerprintV492(positions))return false;
   if(cache.results.length !== positions.length)return false;
   return cache.results.every((r,i)=>r && r.positionIdentity===positionIdentityV492(positions[i]));
@@ -8090,7 +8024,7 @@ async function scanMyPositions(){
   let results = [];
   const liveScanId = makeLivePositionScanId();
   const liveScanContext = {scanId:liveScanId,mode:"LIVE"};
-  let cache = { build:"v50.27", scannedAt: new Date().toISOString(), scanId:liveScanId, portfolioFingerprint:positionPortfolioFingerprintV492(savedPositions), results: [] };
+  let cache = { build:"v50.28", scannedAt: new Date().toISOString(), scanId:liveScanId, portfolioFingerprint:positionPortfolioFingerprintV492(savedPositions), results: [] };
 
   for(let i=0; i<savedPositions.length; i++){
     const p = savedPositions[i], ticker = normalizeTicker(p.ticker);
@@ -8327,7 +8261,6 @@ function predatorImportDailyCSV(){
 
 
 loadLearningJournal();
-const keySetup27=document.getElementById("predatorKeySetup27");if(keySetup27)keySetup27.open=!hasAlphaVantageKey();
 renderApiKeyStatus();
 renderLearningJournalSummary();
 renderPredatorCalibrationSummary();
