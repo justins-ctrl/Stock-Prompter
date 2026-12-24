@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-    <title>Signal Predator AI v50.26 Three-Tab Dashboard</title>
+    <title>Signal Predator AI v50.27 Three-Tab Dashboard</title>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -287,13 +287,28 @@ body.advanced-on .scan-support{display:block}
 .predator-tab-panel[hidden]{display:none!important}
 .predator-tab-panel>.card{margin-top:12px}
 #predatorDiagnostics{margin-top:18px}
+#predatorKeySetup27{margin:12px 0 4px;padding:12px}
+#predatorKeySetup27>summary{cursor:pointer;font-weight:700;color:#6dffd6;line-height:1.5}
+#predatorKeySetup27 a{color:#6dffd6;text-decoration:underline}
+#predatorClearKey27[hidden],#predatorJournalKey27[hidden]{display:none!important}
 </style>
 </head>
 <body>
 <div class="container">
   <div class="title">Signal Predator AI</div>
 <div class="subtitle">Daily-close signals • Monthly calls and puts</div>
-<div class="metric muted" id="predatorBuildMarker">Build: v50.26 • Daily-close analysis</div>
+<div class="metric muted" id="predatorBuildMarker">Build: v50.27 • Daily-close analysis</div>
+<details id="predatorKeySetup27" class="card" open>
+ <summary id="predatorKeySummary27">Market data · Setup required</summary>
+ <div id="apiKeyStatus" class="metric" role="status" aria-live="polite">Checking saved key…</div>
+ <div class="metric muted">One-time setup. Paste your free Alpha Vantage key to unlock new daily-close data on this device. No paid plan needed.</div>
+ <label class="field-label" for="alphaVantageKeyInput">Alpha Vantage API key</label>
+ <input id="alphaVantageKeyInput" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste your free key">
+ <button type="button" onclick="safeAction('Save API Key',saveAlphaVantageKey)">Save API Key</button>
+ <div class="metric"><a href="https://www.alphavantage.co/support/#api-key" target="_blank" rel="noopener noreferrer">Get a free key</a></div>
+ <button type="button" id="predatorClearKey27" class="secondary" onclick="safeAction('Clear API Key',clearAlphaVantageKey)" hidden>Clear saved key</button>
+ <div class="metric muted">Saved only in this browser. Do not share your key. A saved key is not verification that the provider will accept it.</div>
+</details>
 <nav id="predatorTabs" aria-label="Predator main sections" role="tablist"><button type="button" id="predator-tab-watch" role="tab" class="predator-tab active" aria-controls="predator-panel-watch" aria-selected="true">Watchlist &amp; Scan</button><button type="button" id="predator-tab-journal" role="tab" class="predator-tab" aria-controls="predator-panel-journal" aria-selected="false">Trade Journal</button><button type="button" id="predator-tab-account" role="tab" class="predator-tab" aria-controls="predator-panel-account" aria-selected="false">Account &amp; Risk</button></nav>
 <div id="predatorTabSections"><section id="predator-panel-watch" class="predator-tab-panel" role="tabpanel" aria-labelledby="predator-tab-watch"><div class="card">
    <div class="section-title">Predator BUY Universe</div>
@@ -339,6 +354,7 @@ body.advanced-on .scan-support{display:block}
     <button onclick="safeAction('Save Position', addPosition)">Save Position</button>
     <div id="positionsContainer" style="margin-top:14px;"></div>
     <div id="journalSummary" style="margin-top:14px;"></div>
+    <div id="predatorJournalKey27" class="metric yellow" role="status" hidden></div>
     <button class="secondary" onclick="renderClosedTradeJournal()">View Closed Trade Archive</button>
     <div id="closedTradeJournal" style="margin-top:10px;"></div>
     <button onclick="safeAction('Scan My Positions', scanJournalAll19)">Scan All Positions</button>
@@ -408,13 +424,8 @@ body.advanced-on .scan-support{display:block}
   </div>
 <div class="card">
     <div class="section-title">API Status / Security</div>
-    <div class="metric muted">Free personal-use configuration. Paste your free Alpha Vantage key once. It stays in this browser’s local storage; do not share it.</div>
-    <div id="apiKeyStatus" class="metric">API Key: checking...</div>
-    <input id="alphaVantageKeyInput" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Enter Alpha Vantage API Key">
-    <div class="grid-2">
-      <button onclick="safeAction('Save API Key', saveAlphaVantageKey)">Save API Key</button>
-      <button class="secondary" onclick="safeAction('Clear API Key', clearAlphaVantageKey)">Clear API Key</button>
-    </div>
+    <div class="metric muted">Manage your free key in Market data at the top of Predator.</div>
+    <button type="button" class="secondary" onclick="openFreeKeySetup26()">Manage API Key</button>
     <div id="apiStatusBox"><div class="muted">No API check yet.</div></div>
   </div>
 <div class="card">
@@ -571,9 +582,17 @@ function saveAlphaVantageKey(){
 
   try{
     localStorage.setItem(APP_CONFIG.alphaVantageKeyStorageKey, key);
+    if(getAlphaVantageKey()!==key)throw new Error("Key storage verification failed");
     input.value = "";
+    if(lastApiIssue?.kind==="NO_API_KEY")lastApiIssue=null;
+    const setup=document.getElementById("predatorKeySetup27");if(setup)setup.open=false;
     renderApiKeyStatus();
-    updateApiStatus("API key saved locally on this device.", "green");
+    const out=document.getElementById("output");
+    if(out?.dataset?.predatorKeyRequired==="1"){
+      out.innerHTML='<div class="card hold-alert"><div class="section-title">KEY SAVED</div><div class="metric">Run your scan again. No market-data request has been made just by saving this key.</div></div>';
+      delete out.dataset.predatorKeyRequired;
+    }
+    updateApiStatus("Key saved on this device. Run a scan to verify market data.", "green");
   }catch(e){
     alert("Safari blocked local storage. The API key could not be saved.");
   }
@@ -588,8 +607,27 @@ function clearAlphaVantageKey(){
 }
 
 function openFreeKeySetup26(){
- const diag=document.getElementById("predatorDiagnostics"),input=document.getElementById("alphaVantageKeyInput");
- if(diag)diag.open=true;input?.scrollIntoView?.({behavior:"smooth",block:"center"});input?.focus?.();
+ const setup=document.getElementById("predatorKeySetup27"),input=document.getElementById("alphaVantageKeyInput");
+ if(setup)setup.open=true;setup?.scrollIntoView?.({behavior:"smooth",block:"start"});input?.focus?.();
+}
+// v50.27: a missing credential is a setup condition, not fifteen failed tickers.
+function predatorNeedsKey27(tickers){
+ return !hasAlphaVantageKey() && tickers.length>0 && !tickers.some(t=>!!readCachedDailyHistory(t,false));
+}
+function predatorKeyRequired27(destination="output"){
+ const out=document.getElementById(destination);
+ if(out){
+  if(destination==="output"){
+   delete out.dataset.predatorSession;delete out.dataset.predatorTicker;delete out.dataset.predatorHistory;
+   out.dataset.predatorKeyRequired="1";
+   out.innerHTML='<div class="card weak-alert"><div class="section-title">SETUP REQUIRED</div><div class="metric">Save your free Alpha Vantage API key above, then run your scan again. No data requests were made and no trading decision was reached.</div><button type="button" onclick="openFreeKeySetup26()">Set Free API Key</button></div>';
+  }else{
+   out.hidden=false;
+   out.innerHTML='Set your free API key to check new daily closes. Existing verified data, expiration and manual quote guidance remain available. <button type="button" class="secondary" onclick="openFreeKeySetup26()">Set Free API Key</button>';
+  }
+ }
+ lastApiIssue={kind:"NO_API_KEY",message:"Save your free Alpha Vantage API key before requesting fresh daily closes.",at:new Date().toISOString()};
+ renderApiKeyStatus();
 }
 function renderBudget26(){
  const el=document.getElementById("predatorBudget26");if(!el)return;
@@ -602,8 +640,13 @@ function renderApiKeyStatus(){
   if(!box) return;
   const key = getAlphaVantageKey();
   box.textContent = key
-    ? `API Key: ${maskApiKey(key)} (available)`
-    : "API Key: NOT SAVED - enter your Alpha Vantage key below.";
+    ? "Key saved on this device. Run a scan to verify data access."
+    : "SETUP REQUIRED — paste your free key below.";
+  const summary=document.getElementById("predatorKeySummary27"),setup=document.getElementById("predatorKeySetup27"),clear=document.getElementById("predatorClearKey27"),journal=document.getElementById("predatorJournalKey27");
+  if(summary)summary.textContent=key?"Market data · Key saved":"Market data · Setup required";
+  if(setup&&!key)setup.open=true;
+  if(clear)clear.hidden=!key;
+  if(journal&&key){journal.hidden=true;journal.innerHTML="";}
   renderBudget26();
 }
 const DEFAULT_WATCHLIST = ["SPY","NVDA","TSLA","QQQ","AAPL","AMD","META","NFLX","AMZN","COIN"];
@@ -613,7 +656,7 @@ function normalizeTicker(ticker){
 }
 
 // v47.9 - Separate candidate universes and read-only calibration research.
-      const PREDATOR_BUILD_ID = "v50.26";
+      const PREDATOR_BUILD_ID = "v50.27";
 const PREDATOR_BUY_UNIVERSE = Object.freeze(["SPY","QQQ","IWM","NVDA","AMD","AAPL","AMZN","META","MSFT","TSLA","INTC","BAC","XLF","SOFI","HOOD","MARA","HIMS","RIVN","U","CCL","AAL","PFE","F","ARKK","SMH"]);
 const PREDATOR_UNIVERSE_BATCH_SIZE = 15;
 const PREDATOR_BUY_BATCH_KEY = "signal_predator_buy_batch_v47_9";
@@ -1228,6 +1271,7 @@ function loadDeskTicker(ticker){
 async function runEfficientOpportunityDesk(universe,title,deskMode){
  const tier=getAccountTier(accountProfile.portfolioValue),list=universe.slice(0,Math.min(tier.maxDeskTickers,universe.length));
  await scanList(list,title+" — verified daily close");
+ if(document.getElementById("output")?.dataset?.predatorKeyRequired==="1")return;
  const rows=[];
  for(const ticker of list){const item=getFreshTickerAnalysis(ticker);if(!item)continue;const a=item.analysisData,d=getDailyCloseScanDecision(a);if(d.decision==="BUY")rows.push({ticker,a,strategy:"MOMENTUM",accountFit:getAccountFit(a,"MOMENTUM"),verdict:d.direction,focusScore:predatorOpportunityRank(a)});}
  const finalists=rows.sort((a,b)=>b.focusScore-a.focusScore).slice(0,5);
@@ -1519,7 +1563,7 @@ async function saveManualContractQuote(index){
   await analyzeJournalPosition14(index);
 
 }
-// v50.26: Journal guidance uses the same verified daily-close authority as the portfolio scan.
+// v50.27: Journal guidance uses the same verified daily-close authority as the portfolio scan.
 const journalPending14=new Set();
 const journalRetry15=new Map();
 const JOURNAL_RETRY_KEY15='predator_journal_retry_v5015';
@@ -1570,6 +1614,7 @@ async function analyzeJournalPosition14(index){
  }
  const ticker=normalizeTicker(p.ticker);
  if(journalCachedAnalysis15(ticker)||journalPending14.has(ticker)){refreshJournalPositions14();return;}
+ if(!hasAlphaVantageKey()&&!readCachedDailyHistory(ticker,false)){predatorKeyRequired27("predatorJournalKey27");refreshJournalPositions14();return;}
  const stored=getStore(JOURNAL_RETRY_KEY15,{});
  if(Math.max(journalRetry15.get(ticker)||0,Number(stored[ticker])||0)>Date.now())return;
  journalPending14.add(ticker);
@@ -1580,6 +1625,7 @@ async function analyzeJournalPosition14(index){
  try{await getHistory(ticker,{purpose:"position"});}finally{journalPending14.delete(ticker);refreshJournalPositions14();}
 }
 async function scanJournalAll19(){
+ if(predatorNeedsKey27(savedPositions.map(p=>p.ticker))){predatorKeyRequired27("predatorJournalKey27");refreshJournalPositions14();return;}
  for(const p of [...savedPositions]){const i=savedPositions.indexOf(p);if(i>=0)await analyzeJournalPosition14(i);}
  refreshJournalPositions14();
 }
@@ -7668,6 +7714,8 @@ async function runAI(){
     return;
   }
 
+  delete output.dataset.predatorKeyRequired;
+  if(predatorNeedsKey27([ticker])){predatorKeyRequired27();return;}
   // API SAVER: if Find Best Trade / Watchlist / Momentum already analyzed this
   // ticker for this completed trading session, reuse the exact analysis instead of
   // burning another group of Alpha Vantage calls.
@@ -7714,6 +7762,8 @@ async function runAI(){
   output.innerHTML = archiveNotice + (mode === "compact" ? compactHtml : fullHtml);
 }
 async function scanList(list, title){
+  delete document.getElementById("output").dataset.predatorKeyRequired;
+  if(predatorNeedsKey27(list)){predatorKeyRequired27();return;}
   const scanSession=predatorExpectedCompletedSession();
   document.getElementById("output").dataset.predatorSession=scanSession;delete document.getElementById("output").dataset.predatorTicker;delete document.getElementById("output").dataset.predatorHistory;
   renderThinkingCard([
@@ -7742,6 +7792,7 @@ async function scanList(list, title){
     const savedAnalysis=getFreshTickerAnalysis(ticker);
     const sameSessionAnalysis=!!savedAnalysis && /completed daily close/i.test(String(savedAnalysis.priceSource||""));
     const hadFreshCache = sameSessionAnalysis || (!!readCachedDailyHistory(ticker, false) && predatorCandleStatus(ticker).current);
+    if(!hasAlphaVantageKey()&&!hadFreshCache){failures.push({ticker,stage:"Setup required",message:"Not requested: free API key missing."});continue;}
     if((quotaStopped || predatorProviderStop()) && !hadFreshCache){
       failures.push({ticker, stage:"API budget", message:"Not requested after local budget or provider limit. Cache: "+escapeHtml(getStore(PREDATOR_CACHE_AUDIT_KEY,{})?.[ticker]?.reason||"No verified same-session analysis")});
       continue;
@@ -7956,6 +8007,8 @@ async function findBestTrade(){
     document.getElementById("output").innerHTML = "<div class='card'>Your watchlist is empty.</div>";
     return;
   }
+  delete document.getElementById("output").dataset.predatorKeyRequired;
+  if(predatorNeedsKey27(customWatchlist)){predatorKeyRequired27();return;}
   renderThinkingCard(["SCANNING COMPLETED DAILY CLOSES...","CHECKING MONTHLY BUY CONDITIONS...","RANKING DIRECTIONAL SETUPS — EXECUTION UNVERIFIED..."]);
   let best = null, waitCount = 0, noTradeCount = 0, processed = 0;
   const failures = [];
@@ -7968,6 +8021,7 @@ async function findBestTrade(){
       a = ensureEngineDefaults(cached.analysisData);
     }else{
       const before = predatorCandleStatus(ticker);
+      if(!hasAlphaVantageKey()&&!readCachedDailyHistory(ticker,false)){failures.push(ticker);continue;}
       const closes = await getHistory(ticker,{forceFresh:!before.current});
       if(!closes?.length || !predatorCandleStatus(ticker).current){
         failures.push(ticker); continue;
@@ -8018,7 +8072,7 @@ function positionPortfolioFingerprintV492(positions){
   })));
 }
 function positionCacheValidV492(cache,positions){
-  if(!cache || cache.build!=="v50.26" || !Array.isArray(cache.results) || !Array.isArray(positions))return false;
+  if(!cache || cache.build!=="v50.27" || !Array.isArray(cache.results) || !Array.isArray(positions))return false;
   if(cache.portfolioFingerprint !== positionPortfolioFingerprintV492(positions))return false;
   if(cache.results.length !== positions.length)return false;
   return cache.results.every((r,i)=>r && r.positionIdentity===positionIdentityV492(positions[i]));
@@ -8030,11 +8084,13 @@ function invalidatePositionScanCacheV492(){
 async function scanMyPositions(){
   const output = document.getElementById("output");
   if(!savedPositions.length){ output.innerHTML = "<div class='card'>No saved positions yet.</div>"; clearActiveAlertsPanel(); return; }
+  delete output.dataset.predatorKeyRequired;
+  if(predatorNeedsKey27(savedPositions.map(p=>p.ticker))){predatorKeyRequired27();return;}
   renderThinkingCard(["TRACKING SAVED POSITIONS...","REVIEWING TREND AND EXPIRATION...","CHECKING POSITION RISK..."]);
   let results = [];
   const liveScanId = makeLivePositionScanId();
   const liveScanContext = {scanId:liveScanId,mode:"LIVE"};
-  let cache = { build:"v50.26", scannedAt: new Date().toISOString(), scanId:liveScanId, portfolioFingerprint:positionPortfolioFingerprintV492(savedPositions), results: [] };
+  let cache = { build:"v50.27", scannedAt: new Date().toISOString(), scanId:liveScanId, portfolioFingerprint:positionPortfolioFingerprintV492(savedPositions), results: [] };
 
   for(let i=0; i<savedPositions.length; i++){
     const p = savedPositions[i], ticker = normalizeTicker(p.ticker);
@@ -8271,6 +8327,7 @@ function predatorImportDailyCSV(){
 
 
 loadLearningJournal();
+const keySetup27=document.getElementById("predatorKeySetup27");if(keySetup27)keySetup27.open=!hasAlphaVantageKey();
 renderApiKeyStatus();
 renderLearningJournalSummary();
 renderPredatorCalibrationSummary();
